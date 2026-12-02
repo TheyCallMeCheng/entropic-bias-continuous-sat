@@ -1,0 +1,61 @@
+BOOT_SESSION_C
+Device: cuda (Tesla T4) | PyTorch: 2.14.1+cu130
+BOOT_SESSION_D | Device: cuda (Tesla T4) | PyTorch: 2.14.1+cu130 | OUT: /tmp/risultati_exp5_v3.json
+BOOT_SESSION_E | Device: cuda (Tesla T4) | PyTorch: 2.14.1+cu130 | OUT: /tmp/risultati_exp6_causal.json
+BOOT_SESSION_F | Device: cuda (Tesla T4) | PyTorch: 2.14.1+cu130 | Triton: 3.8.0 | OUT: /tmp/risultati_exp7_scale_opt.json
+ENV_F {"gpu":"Tesla T4","device":"cuda","torch":"2.14.1+cu130","triton":"3.8.0","cuda":"13.0","batch":4096,"alpha":0.9,"out_json":"/tmp/risultati_exp7_scale_opt.json"}
+SELFTEST_AND_SPEEDUP_F0 {"grad_errs":{"sq_cl":1.3e-07,"m_sq_cl":1.1e-07,"sq_agg":2.6e-07,"reweight":2.6e-07,"entropic":1.4e-07,"reg_090":1.5e-07},"big_grad_err":2.5e-07,"small_ref_ms":26.646,"small_triton_ms":0.735,"small_speedup":36.27,"big_ref_ms":188.302,"big_triton_ms":1.18,"big_speedup":159.51}
+CKPT_SAVED {"tag":"f0_speedup","path":"/tmp/risultati_exp7_scale_opt.json","bytes":528}
+F1_CIRC_DONE {"circuit":"epfl_square_sz_o0_12","sec":44.34}
+CKPT_SAVED {"tag":"f1_epfl_square_sz_o0_12","path":"/tmp/risultati_exp7_scale_opt.json","bytes":71086}
+F1_CIRC_DONE {"circuit":"epfl_mult_dp_o0_6","sec":39.19}
+CKPT_SAVED {"tag":"f1_epfl_mult_dp_o0_6","path":"/tmp/risultati_exp7_scale_opt.json","bytes":141398}
+F1_CIRC_DONE {"circuit":"epfl_adder_dp_o0_12","sec":26.0}
+CKPT_SAVED {"tag":"f1_epfl_adder_dp_o0_12","path":"/tmp/risultati_exp7_scale_opt.json","bytes":212281}
+F1_CIRC_DONE {"circuit":"epfl_int2float_dp_all","sec":16.43}
+CKPT_SAVED {"tag":"f1_epfl_int2float_dp_all","path":"/tmp/risultati_exp7_scale_opt.json","bytes":283287}
+F1_CIRC_DONE {"circuit":"epfl_cavlc_sz_o5_11","sec":17.31}
+CKPT_SAVED {"tag":"f1_epfl_cavlc_sz_o5_11","path":"/tmp/risultati_exp7_scale_opt.json","bytes":353969}
+F1_CIRC_DONE {"circuit":"epfl_i2c_sz_o80_92","sec":35.99}
+CKPT_SAVED {"tag":"f1_epfl_i2c_sz_o80_92","path":"/tmp/risultati_exp7_scale_opt.json","bytes":421728}
+STAGE_DONE {"stage":"f1_epfl30_optimizers","sec":179.38}
+F2_LARGE_CIRC_DONE {"circuit":"cavlc_sz_all","d_free":45,"n_blks":46,"m_blk":2515,"sec":13.57}
+CKPT_SAVED {"tag":"f2_cavlc_sz_all","path":"/tmp/risultati_exp7_scale_opt.json","bytes":439789}
+F2_LARGE_CIRC_DONE {"circuit":"cavlc_dp_all","d_free":53,"n_blks":53,"m_blk":3030,"sec":13.42}
+CKPT_SAVED {"tag":"f2_cavlc_dp_all","path":"/tmp/risultati_exp7_scale_opt.json","bytes":457898}
+F2_LARGE_CIRC_DONE {"circuit":"router_sz_all","d_free":75,"n_blks":18,"m_blk":982,"sec":13.03}
+CKPT_SAVED {"tag":"f2_router_sz_all","path":"/tmp/risultati_exp7_scale_opt.json","bytes":475841}
+F2_LARGE_CIRC_DONE {"circuit":"router_dp_all","d_free":82,"n_blks":23,"m_blk":1027,"sec":48.92}
+CKPT_SAVED {"tag":"f2_router_dp_all","path":"/tmp/risultati_exp7_scale_opt.json","bytes":494257}
+F2_LARGE_CIRC_DONE {"circuit":"mult_dp_o0_10","d_free":90,"n_blks":78,"m_blk":3744,"sec":42.27}
+CKPT_SAVED {"tag":"f2_mult_dp_o0_10","path":"/tmp/risultati_exp7_scale_opt.json","bytes":512596}
+F2_LARGE_CIRC_DONE {"circuit":"square_sz_o0_20","d_free":118,"n_blks":115,"m_blk":4438,"sec":47.29}
+CKPT_SAVED {"tag":"f2_square_sz_o0_20","path":"/tmp/risultati_exp7_scale_opt.json","bytes":530748}
+F2_LARGE_CIRC_DONE {"circuit":"adder_dp_o0_40","d_free":125,"n_blks":84,"m_blk":3698,"sec":26.08}
+CKPT_SAVED {"tag":"f2_adder_dp_o0_40","path":"/tmp/risultati_exp7_scale_opt.json","bytes":549011}
+F2_LARGE_CIRC_DONE {"circuit":"i2c_sz_all","d_free":170,"n_blks":160,"m_blk":3728,"sec":64.83}
+CKPT_SAVED {"tag":"f2_i2c_sz_all","path":"/tmp/risultati_exp7_scale_opt.json","bytes":567184}
+F2_LARGE_CIRC_DONE {"circuit":"priority_sz_all","d_free":206,"n_blks":85,"m_blk":4483,"sec":50.61}
+CKPT_SAVED {"tag":"f2_priority_sz_all","path":"/tmp/risultati_exp7_scale_opt.json","bytes":585631}
+F2_LARGE_CIRC_DONE {"circuit":"adder_sz_all","d_free":255,"n_blks":127,"m_blk":1045,"sec":26.22}
+CKPT_SAVED {"tag":"f2_adder_sz_all","path":"/tmp/risultati_exp7_scale_opt.json","bytes":604007}
+F2_LARGE_CIRC_DONE {"circuit":"arbiter_sz_o0_16","d_free":384,"n_blks":140,"m_blk":7728,"sec":50.7}
+CKPT_SAVED {"tag":"f2_arbiter_sz_o0_16","path":"/tmp/risultati_exp7_scale_opt.json","bytes":622399}
+F2_LARGE_CIRC_DONE {"circuit":"bar_sz_all","d_free":519,"n_blks":448,"m_blk":24960,"sec":97.09}
+CKPT_SAVED {"tag":"f2_bar_sz_all","path":"/tmp/risultati_exp7_scale_opt.json","bytes":640430}
+F2_LARGE_CIRC_DONE {"circuit":"max_sz_all","d_free":891,"n_blks":508,"m_blk":11352,"sec":106.49}
+CKPT_SAVED {"tag":"f2_max_sz_all","path":"/tmp/risultati_exp7_scale_opt.json","bytes":658658}
+F2_LARGE_CIRC_DONE {"circuit":"voter_sz_all","d_free":2142,"n_blks":1142,"m_blk":66928,"sec":334.0}
+CKPT_SAVED {"tag":"f2_voter_sz_all","path":"/tmp/risultati_exp7_scale_opt.json","bytes":676958}
+STAGE_DONE {"stage":"f2_epfl_large13","sec":935.15}
+F3_SCALE_DONE {"d_free":32,"sec":155.02}
+CKPT_SAVED {"tag":"f3_d32","path":"/tmp/risultati_exp7_scale_opt.json","bytes":757974}
+F3_SCALE_DONE {"d_free":64,"sec":155.34}
+CKPT_SAVED {"tag":"f3_d64","path":"/tmp/risultati_exp7_scale_opt.json","bytes":838632}
+F3_SCALE_DONE {"d_free":128,"sec":158.37}
+CKPT_SAVED {"tag":"f3_d128","path":"/tmp/risultati_exp7_scale_opt.json","bytes":919028}
+F3_SCALE_DONE {"d_free":256,"sec":221.7}
+CKPT_SAVED {"tag":"f3_d256","path":"/tmp/risultati_exp7_scale_opt.json","bytes":999206}
+STAGE_DONE {"stage":"f3_synth_scaling","sec":690.81}
+CKPT_SAVED {"tag":"session_f_final","path":"/tmp/risultati_exp7_scale_opt.json","bytes":999206}
+SESSION_F_COMPLETE {"total_sec":1825.37,"out_json":"/tmp/risultati_exp7_scale_opt.json"}

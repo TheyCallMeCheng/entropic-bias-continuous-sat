@@ -1,0 +1,812 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\DeclareFontFamily{OMX}{cmex}{}{}
+\DeclareFontShape{OMX}{cmex}{m}{n}{<-> cmex10}{}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{microtype}
+
+\linespread{1.15}
+\setlength{\parskip}{5pt}
+\setlength{\parindent}{0pt}
+
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.85}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{5}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+\newcommand{\Esqcl}{E_{\mathrm{sq\_cl}}}
+\newcommand{\Esqagg}{E_{\mathrm{sq\_agg}}}
+\newcommand{\Elinagg}{E_{\mathrm{lin\_agg}}}
+\newcommand{\Ereg}{\widetilde{E}_{0.90}}
+\newcommand{\Eadapt}{\widetilde{E}_{\mathrm{adapt}}}
+\newcommand{\lmin}{\lambda_{\min}}
+\newcommand{\tr}{\operatorname{tr}}
+
+\title{\vspace{-1.0em}\Large\textbf{The Hidden Entropic Bias of Clause-Squared}\\[0.30em]
+\Large\textbf{Continuous SAT Relaxations}}
+\author{}
+\date{\vspace{-1.2em}December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Logically equivalent encodings of the same Boolean constraint can induce sharply different continuous optimization landscapes. We show that squaring individual clause penalties ($\Esqcl$) introduces an exact hidden entropic bias: for any set of non-negative clause violations $\{K_v\}$ with sum $S_F$, $\Esqcl = S_F^2 e^{-H_2(p)}$, where $H_2(p)$ is the R\'enyi-2 entropy of the normalized violations. On canonical $k$-input Boolean blocks sharing a variable support, transforming to natural coordinates $\theta_i = \operatorname{arctanh}(h_i)$ yields a Gibbs exponential family in which $H_2$ is radially non-increasing from the origin ($\theta^\top \nabla_\theta H_2(\theta) \le 0$) and has negative-semidefinite origin Hessian $-2\operatorname{Cov}_{\mathrm{Unif}(F)}(v)$, explaining why clause-squared descent retains an inward entropy-maximizing pull even when the origin is not a local minimum.
+
+Along the origin-invariant interpolation $\widetilde{E}_\alpha = \alpha S_F^2 + (1-\alpha) m\,\Esqcl = S_F^2[1 + (1-\alpha)\chi^2(p \| U_F)]$, balanced non-degenerate origin minima lose positive definiteness at $\alpha^* = 2 - m/\lmin(G_F)$. Using a fused Triton GPU engine ($36\times$--$159\times$ faster than our clause-level PyTorch reference), we test this theory across all $8{,}008$ four-input $(k=4, |F|=10)$ predicates, $55$ standard and $14$ larger/full EPFL circuits ($d \le 2{,}142$), and four optimizers (Heun, normalized GD, momentum, Adam). Early-step zero-hit and matched common-failure audits together with direct spin measurements establish three dynamical regimes (interior stagnation, premature corner lock-in, and controlled exploration), while stop-gradient ablations show that the direct entropic gradient $-S_b^2\nabla w_b$ is the primary driver under normalized and adaptive optimizers (and acts synergistically with block reweighting under unnormalized Heun). Finally, on the $2{,}142$-variable \texttt{voter} circuit where fixed $\alpha=0.90$ stalls at $16.4\%$ violated blocks, static spectral inspection predicts $447$ blocks with $\alpha_b^* > 0.90$; adapting $\alpha_b = \max(0.90, \alpha_b^*)$ lowers violations to $3.77\%$ (NormGD) and $3.76\%$ (Adam), outperforming both pure aggregation ($5.02\%/5.45\%$) and matched-disjoint random controls modifying $447$ non-spectral blocks ($15.92\%/16.15\%$, $0\%$ overlap).
+\end{abstract}
+
+\clearpage
+\section{Introduction}
+\label{sec:intro}
+
+Continuous relaxations of Boolean satisfiability embed discrete assignments $x \in \{0,1\}^n$ into continuous spins $h \in [-1,1]^n$ (via $\sigma_i = 1 - 2x_i$) and minimize a smooth violation energy. A recurring empirical puzzle in gradient-based and analog SAT solvers is that \emph{equisatisfiable encodings of the same Boolean constraint produce vastly different optimization behavior}. When structured multi-input constraints---such as parity checks or 6-input lookup tables (LUT-6)---are expanded into CNF clauses and penalized via clause-level squaring ($\Esqcl$), trajectories routinely stagnate near the interior origin $h \approx 0$.
+
+Consider a concrete four-variable parity check $\mathrm{XOR}_4(h_1, h_2, h_3, h_4) = 0$, which forbids $m = 8$ of the $16$ Boolean corners. Every forbidden corner $v \in F$ produces a multilinear clause violation $K_v(h) = 2^{-4}\prod_{j=1}^4 (1 + v_j h_j) \ge 0$, and their sum $S_F(h) = \sum_{v\in F} K_v(h)$ is the local mean-field probability of violating the constraint. At any Boolean corner $h \in \{-1,+1\}^4$, at most one $K_v$ equals $1$ while all others vanish, so the clause-squared energy $\Esqcl = \sum_{v \in F} K_v^2$ and the block-squared energy $\Esqagg = S_F^2$ take \emph{identical} values ($0$ on solutions, $1$ on forbidden corners). Inside $(-1, 1)^4$, however, their geometry diverges sharply: at $h = 0$, every $K_v(0) = 1/16$, giving $\Esqcl(0) = 8/256 = 1/32$ versus $\Esqagg(0) = (8/16)^2 = 1/4$---an $8\times$ interior discount. Even more strikingly, Figure~\ref{fig:landscapes} shows that this interior discount persists for \texttt{Pred-Saddle}, a balanced constraint whose origin is a saddle rather than a local minimum: the normalized R\'enyi-2 dispersion $H_2(p)/\ln m$ still forms a smooth central dome peaking at $h = 0$.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig1_landscapes.pdf}
+  \caption{2D slices (spanned by the minimum- and maximum-eigenvalue eigenvectors of $G_F = F^\top F$) of clause-squared energy $\Esqcl$, block-squared energy $\Esqagg = S_F^2$, and normalized R\'enyi-2 violation entropy $H_2(p)/\ln m$ for two balanced $(k=4, |F|=10)$ predicates. Cyan dots mark $h = 0$. Top (\texttt{Pred-Min}, $\lmin = 8 > 5$): $\Esqcl$ creates a strict origin minimum. Bottom (\texttt{Pred-Saddle}, $\lmin = 8 - 4\sqrt{2} \approx 2.34 < 5$): $h = 0$ is a saddle for $\Esqcl$, yet $H_2(p)/\ln m$ still peaks centrally at $h = 0$, inducing an inward entropic bias.}
+  \label{fig:landscapes}
+\end{figure}
+
+This paper develops a theoretical, causal, and algorithmic account of this hidden entropic bias. Our main contributions are fourfold:
+
+\begin{enumerate}\setlength{\itemsep}{4pt}
+  \item \textbf{Exact entropic--geometric characterization (Sections~\ref{sec:entropic}--\ref{sec:spectral}):}
+  We prove the exact variance and R\'enyi-2 identities $\Esqcl = S_F^2/m + \sum_v (K_v - \bar{K})^2 = S_F^2 e^{-H_2(p)}$ for any non-negative clause penalties (Proposition~\ref{prop:renyi}); on canonical $k$-input blocks we establish the Gibbs representation in natural coordinates $\theta_i = \operatorname{arctanh}(h_i)$ proving global radial entropy monotonicity $\theta^\top \nabla_\theta H_2(\theta) \le 0$ and $\nabla_h^2 H_2(0) = -2\operatorname{Cov}_{\mathrm{Unif}(F)}(v)$ (Proposition~\ref{prop:gibbs}), derive the exact origin spectral criterion with a reconvergent-DAG composition caveat (Proposition~\ref{prop:origin}), and express the interpolated energy $\widetilde{E}_\alpha$ via Pearson's $\chi^2$-divergence $\widetilde{E}_\alpha = S_F^2[1 + (1-\alpha)\chi^2(p\|U_F)]$ with origin stability threshold $\alpha^* = 2 - m/\lmin(G_F)$ (Proposition~\ref{prop:interp}).
+
+  \item \textbf{Causal mechanism isolation (Section~\ref{sec:causal}):}
+  Across all $50$ symmetry orbits of the $8{,}008$ four-input $(k=4, |F|=10)$ predicates and $30$ EPFL LUT-6 circuits, we evaluate early-step ($t=5$) zero-hit subsets and matched common-failure trajectories, measure Boolean spin polarization $|z_i|$ and binary decision entropy $H_{\mathrm{spin}}$ directly to establish three dynamical regimes, and use exact stop-gradient ablations to show that the direct entropic gradient $-S_b^2\nabla w_b$ is the primary empirical driver under normalized and adaptive optimizers ($50/50$ orbits and $28\text{W}/2\text{T}/0\text{L}$ on EPFL under normalized GD) while acting synergistically with block reweighting under unnormalized Heun.
+
+  \item \textbf{Optimizer robustness and large-scale regimes via a fused Triton engine (Sections~\ref{sec:method} and~\ref{sec:scale}):}
+  We implement a single-pass fused Triton GPU kernel ($36.3\times$--$159.5\times$ faster than our clause-level PyTorch reference, relative gradient error $\le 2.6\times 10^{-7}$) and validate the three-regime dynamics across four optimizers (Heun, normalized GD, momentum, Adam), long horizons ($T = 500\text{--}1{,}000$), $14$ larger/full EPFL circuits spanning $11$ families ($d = 45$ to $2{,}142$, up to $66{,}928$ block clauses), and controlled synthetic scaling ($d = 32 \to 256$). Alongside strong gains (including uniquely solving $3/3$ instances of the $519$-variable barrel shifter), we analyze instructive counter-cases (\texttt{max} and \texttt{voter}) where fixed $\alpha = 0.90$ is suboptimal.
+
+  \item \textbf{Theory-guided selective intervention with matched-random placebo controls (Section~\ref{sec:voter}):}
+  Static spectral inspection of \texttt{voter} ($d = 2{,}142$, $1{,}142$ blocks) identifies $447$ blocks with $\alpha_b^* > 0.90$, predicting why fixed $\alpha = 0.90$ stalls at $16.4\%$ violated blocks. Setting $\alpha_b = \max(0.90, \alpha_b^*)$ per block lowers violations to $3.77\%$ (NormGD) and $3.76\%$ (Adam), outperforming both pure aggregation ($5.02\%$ / $5.45\%$) and matched-disjoint random controls modifying $447$ non-spectral blocks of matching $(k_b, m_b)$ ($15.92\%$ / $16.15\%$).
+\end{enumerate}
+
+\paragraph{Scope note.}
+Our goal is an analytical and controlled empirical study of continuous relaxation geometry, not wall-clock competition with discrete CDCL solvers. On our $30$ standard EPFL LUT-6 benchmarks, single-core \texttt{CaDiCaL 1.9.5} solves every instance in $0.57\text{--}2.46\,\mathrm{ms}$ (and proves UNSAT), whereas our fused Triton GPU engine reaches its first SAT hit in $2.6\text{--}12.4\,\mathrm{ms}$ across $4{,}096$ parallel trajectories and remains incomplete.
+
+% =============================================================================
+\section{Background and Related Work}
+\label{sec:related}
+
+\paragraph{Continuous-time and clause-squared SAT solvers.}
+Ercsey-Ravasz and Toroczkai~\cite{ctds11,ctds12} introduced the continuous-time dynamical systems (CTDS/ERT) SAT solver, pairing clause-squared penalties $\sum_c a_c K_c(h)^2$ with exponentially growing clause weights $a_c$. Moln\'ar and Ercsey-Ravasz~\cite{molnar13} analyzed asymmetric continuous-time neural dynamics designed to eliminate non-solution attractors in constraint satisfaction. Crucially, Moln\'ar et al.~\cite{molnar18} explicitly identified central trapping near the hypercube origin in clause-squared MaxSAT landscapes, introduced a repulsive center potential parameterized by $b$, and documented the negative trade-off of over-correction (forcing trajectories too close to the hypercube boundary degrades performance). Relatedly, Yamashita, Suzuki, and Aihara~\cite{yamashita20} studied the stability of local minima in clause-squared continuous-time SAT solvers via Hessian eigenvalues and their destabilization through dynamic weight adaptation. Rather than adding an extrinsic repulsive potential or relying solely on dynamic weight destabilization, we isolate the intrinsic information-geometric mechanism behind central attraction, derive a static closed-form spectral threshold directly from each canonical block's forbidden set before optimization, and separate the entropic gradient from dynamic block reweighting experimentally.
+
+\paragraph{Multilinear relaxations, formula transformations, and selective aggregation.}
+FourierSAT~\cite{fourier20,fourier21} replaces CNF expansions of structured constraints with their multilinear Walsh--Fourier extensions (coinciding with $\Elinagg$ on canonical blocks), proves critical-point properties of non-constant multilinear polynomials~\cite[Theorem~4]{fourier21}, and notes that the origin is a degenerate saddle for multilinear $\mathrm{XOR}_4$~\cite[Example~9]{fourier21}. Subsequent work expanded algebraic and GPU continuous local search: GradSAT~\cite{gradsat}, FastFourierSAT~\cite{fastfourier}, AFSAT~\cite{afsat}, FourierCSP~\cite{fouriercsp}, and parallel continuous local search analyses~\cite{pcls}. Zhang et al.~\cite{zhang25} studied unconstrained squared multilinear penalties (corresponding to $\Esqagg$ on isolated blocks) enabling unconstrained optimizers such as Adam. Karalias et al.~\cite{karalias26} developed a unified framework for gradient-based and neural SAT solvers centered on the expected number of unsatisfied clauses (clausewise Fourier objectives), analyzing symmetry-induced invariant trapping subspaces and showing how discrete SAT preprocessing transformations reshape smoothness and tightness; our work complements theirs by analyzing the R\'enyi-2 entropic bias specific to clause-level squaring ($\Esqcl$) versus canonical-block aggregation. In neuro-symbolic learning, Ahmed, Chang, and Van den Broeck~\cite{ahmed23} proposed selectively strengthening decomposed constraints using conditional mutual information and tractable probabilistic circuits; whereas their criterion selects dependencies via learned mutual information for probabilistic inference, ours derives a static spectral threshold from canonical-block Gram matrices to neutralize origin curvature in clause-squared SAT energies.
+
+\paragraph{Novelty boundary.}
+Previous work has identified central trapping and over-correction trade-offs in clause-squared continuous SAT energies~\cite{molnar18}, investigated Hessian-based destabilization of local minima via dynamic weights~\cite{yamashita20}, analyzed symmetry traps and formula transformations~\cite{karalias26}, and introduced multilinear and squared multilinear constraint relaxations~\cite{fourier20,zhang25}. The underlying algebraic dispersion relations and R\'enyi-2 exponential-family formulas are likewise established mathematical results~\cite{renyi61,jain84,nielsen11}. To the best of our knowledge, however, prior work has not explicitly characterized clause-squared SAT energies through the R\'enyi-2 entropy of normalized clause violations, connected this decomposition to explicit canonical-block spectral stability thresholds $\alpha^*$, or experimentally isolated the resulting entropic gradient from dynamic block reweighting. Our contribution is this unified information-geometric characterization and its application to theory-guided selective spectral regularization, validated through controlled stop-gradient ablations and matched-random interventions.
+
+% =============================================================================
+\section{The Hidden Entropic Bias of Clause-Squared Energies}
+\label{sec:entropic}
+
+\paragraph{Canonical blocks and local mean-field probabilities.}
+Consider a CNF constraint $B$ over $k$ distinct spin variables $h = (h_1, \dots, h_k) \in [-1, 1]^k$, defined by $m = |F| \ge 2$ distinct forbidden assignments $F \subseteq \{-1, +1\}^k$. Each forbidden clause $v \in F$ induces the multilinear violation
+\begin{equation}
+  K_v(h) \;=\; 2^{-k}\prod_{j=1}^k (1 + v_j h_j) \;\in\; [0, 1],
+\end{equation}
+which equals $1$ at $h = v$ and $0$ at every other Boolean corner $u \in \{-1,+1\}^k \setminus \{v\}$. Summing over $F$ gives
+\begin{equation}
+  S_F(h) \;=\; \sum_{v \in F} K_v(h) \;\in\; [0, 1].
+\end{equation}
+Under independent spin marginals $\Pr(X_j = v_j) = (1 + v_j h_j)/2$, $S_F(h)$ equals the exact violation probability of $B$. In a compiled DAG with reconvergent fan-out, however, internal wires are correlated: for instance, if two wires carry the same free variable $h_1 = h_2 = z$, an identically satisfied equality constraint still yields $S(z,z) = (1 - z^2)/2 > 0$ on $(-1,1)$. We therefore refer to $S_F(h)$ throughout as the \emph{local mean-field violation probability} of block $B$.
+
+We compare three equisatisfiable block energies that agree identically on all Boolean corners $\{-1,+1\}^k$:
+\begin{align}
+  \Esqcl(h)   &= \sum_{v \in F} K_v(h)^2, &
+  \Esqagg(h)  &= S_F(h)^2, &
+  \Elinagg(h) &= S_F(h).
+\end{align}
+
+\begin{proposition}[Variance and R\'enyi-2 Violation-Dispersion Identity]
+\label{prop:renyi}
+For any canonical block $(k, F)$ with $m = |F| \ge 2$ and any $h \in [-1, 1]^k$ with $S_F(h) > 0$, define the mean clause violation $\bar{K}(h) = S_F(h)/m$, the normalized violation distribution $p_v(h) = K_v(h)/S_F(h)$ over $v \in F$, and its R\'enyi-2 entropy~\cite{renyi61}
+\begin{equation}
+  H_2(p(h)) \;=\; -\ln\!\left(\sum_{v \in F} p_v(h)^2\right) \;\in\; [0, \ln m].
+\end{equation}
+Then $\Esqcl$ and $\Esqagg$ satisfy the exact identities
+\begin{align}
+  \Esqcl(h) &\;=\; \frac{S_F(h)^2}{m} \;+\; \sum_{v \in F}\!\big(K_v(h) - \bar{K}(h)\big)^2, \label{eq:var_decomp} \\[4pt]
+  \Esqcl(h) &\;=\; \Esqagg(h)\, e^{-H_2(p(h))}. \label{eq:renyi_id}
+\end{align}
+Consequently, wherever $\Esqcl(h) > 0$, the logarithmic descent fields obey
+\begin{equation}
+  -\nabla_h \ln \Esqcl(h)
+  \;=\;
+  -\nabla_h \ln \Esqagg(h) \;+\; \nabla_h H_2(p(h)).
+  \label{eq:log_grad}
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Expanding $\sum_{v\in F}(K_v - \bar{K})^2 = \sum_{v\in F} K_v^2 - m \bar{K}^2 = \Esqcl - S_F^2/m$ yields~\eqref{eq:var_decomp}. Factoring $S_F^2$ from $\sum_{v \in F} K_v^2 = S_F^2 \sum_{v\in F} p_v^2$ yields~\eqref{eq:renyi_id}, and taking negative log-gradients yields~\eqref{eq:log_grad}.
+\end{proof}
+
+\begin{remark}[Domain of validity, intuition, and non-monotonicity caveat]
+Algebraically, the variance identity~\eqref{eq:var_decomp} and R\'enyi-2 identity~\eqref{eq:renyi_id} hold for \emph{any} collection of $m \ge 2$ non-negative penalties $\{K_v\}$ with positive sum $S_F$, even when clauses do not share the same variables. Indeed, the ratio $J(K) = (\sum_v K_v)^2 / (m \sum_v K_v^2) = e^{H_2(p)} / m \in [1/m, 1]$ is the classical Jain fairness index~\cite{jain84}, so $\Esqcl = S_F^2 / (m\,J(K))$; the algebraic link between dispersion and squared norms is long established, and our focus is its specific role in the geometry and descent dynamics of continuous SAT solvers. What depends on the canonical block structure (clauses sharing a common $k$-variable support) is that $\Esqcl$ and $\Esqagg$ agree identically on all Boolean corners $\{-1, +1\}^k$ (because at most one $K_v$ is active per corner), as well as the natural-coordinate Gibbs geometry and spectral thresholds derived below. Equation~\eqref{eq:var_decomp} makes the bias immediate without information theory: for any fixed total violation $S_F$, $\Esqcl$ rewards \emph{equalizing} violations across all $m$ clauses (minimizing their variance), discounting the penalty by up to a factor of $m$ when violations are dispersed rather than concentrated. Equation~\eqref{eq:log_grad} expresses this equivalently as an \emph{implicit entropy-maximizing component} $+\nabla_h H_2(p)$ in the clause-level descent field. Proposition~\ref{prop:renyi} does \emph{not} prove that $H_2$ increases monotonically along gradient descent, nor that $+\nabla_h H_2$ alone necessarily creates a local minimum; rather, it isolates an exact competing component whose canonical-block geometry we characterize next.
+\end{remark}
+
+\begin{proposition}[Gibbs Representation and Global Radial Monotonicity]
+\label{prop:gibbs}
+On the open interior $h \in (-1, 1)^k$, introduce natural coordinates $\theta_i = \operatorname{arctanh}(h_i) \in \mathbb{R}$ ($i = 1, \dots, k$) and partition function $Z(\theta) = \sum_{v \in F} e^{v^\top \theta}$. Then:
+\begin{enumerate}\setlength{\itemsep}{4pt}
+  \item \textup{\textbf{Gibbs exponential family:}} The normalized violation distribution is a Gibbs distribution over $F$:
+  \begin{equation}
+    p_v(\theta) \;=\; \frac{\exp(v^\top \theta)}{Z(\theta)},
+    \qquad
+    H_2(\theta) \;=\; 2\ln Z(\theta) - \ln Z(2\theta).
+    \label{eq:gibbs}
+  \end{equation}
+  \item \textup{\textbf{Global radial non-increase:}} Along every ray from the origin in natural coordinates,
+  \begin{equation}
+    \theta^\top \nabla_\theta H_2(\theta)
+    \;=\; 2\theta^\top\!\big[\nabla_\theta \ln Z(\theta) - \nabla_\theta \ln Z(2\theta)\big]
+    \;\le\; 0 \qquad \forall\,\theta \in \mathbb{R}^k.
+    \label{eq:radial}
+  \end{equation}
+  \item \textup{\textbf{Origin Hessian:}} With $s_F = \sum_{v\in F} v$ and $G_F = \sum_{v\in F} v v^\top$, the origin Hessian of $H_2$ is
+  \begin{equation}
+    \nabla_h^2 H_2(0)
+    \;=\; \nabla_\theta^2 H_2(0)
+    \;=\; -2\!\left(\frac{G_F}{m} - \frac{s_F s_F^\top}{m^2}\right)
+    \;=\; -2\,\operatorname{Cov}_{\mathrm{Unif}(F)}(v) \;\preceq\; 0.
+    \label{eq:h2_hess}
+  \end{equation}
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+Since $1 + v_j h_j = \operatorname{sech}(\theta_j) e^{v_j \theta_j}$, the $v$-independent prefactor $2^{-k}\prod_j \operatorname{sech}(\theta_j)$ cancels in $p_v = K_v/S_F$, giving $p_v(\theta) = e^{v^\top\theta}/Z(\theta)$ and $\sum_v p_v^2 = Z(2\theta)/Z(\theta)^2$, applying the established closed-form R\'enyi-2 entropy identity for natural exponential families~\cite{nielsen11}. Because $\phi(t) = \ln Z(t\theta)$ is convex in $t$, $\phi'(1) \le \phi'(2)$, giving~\eqref{eq:radial}. Differentiating~\eqref{eq:gibbs} twice at $\theta = 0$ (where $\partial \theta_i/\partial h_j|_0 = \delta_{ij}$ and $\partial^2 \theta_i/\partial h_j^2|_0 = 0$) gives $\nabla^2 \ln Z(0) = \operatorname{Cov}_{\mathrm{Unif}(F)}(v)$ and $\nabla_\theta^2 H_2(0) = (2-4)\nabla^2 \ln Z(0) = -2\operatorname{Cov}_{\mathrm{Unif}(F)}(v)$.
+\end{proof}
+
+\begin{remark}[Coordinate and DAG-dynamics caveat]
+Proposition~\ref{prop:gibbs} explains geometrically why $+\nabla H_2$ pulls radially toward the central region even without an origin minimum (for saddles and non-stationary blocks alike, $-2\operatorname{Cov}_{\mathrm{Unif}(F)}(v) \preceq 0$). However,~\eqref{eq:radial} holds in block-input coordinates $\theta$, whereas a circuit solver updates free DAG variables $z$ through nonlinear gate compositions and also includes the competing violation-reduction term $-\nabla \ln \Esqagg$. We therefore test whether this radial bias manifests in actual multi-block DAG dynamics in Section~\ref{sec:causal}.
+\end{remark}
+
+% =============================================================================
+\section{Spectral Consequences, \texorpdfstring{$\chi^2$}{Chi-Squared} Regularization, and Causal Decomposition}
+\label{sec:spectral}
+
+\begin{proposition}[Origin Spectral Criterion for Clause-Squared Energy]
+\label{prop:origin}
+For any canonical block $(k, F)$ with $s_F = \sum_{v\in F} v$ and $G_F = \sum_{v\in F} v v^\top$,
+\begin{align}
+  \nabla \Esqcl(0) &= 2 \cdot 4^{-k} s_F, \label{eq:grad0} \\[4pt]
+  \nabla^2 \Esqcl(0) &= 2 \cdot 4^{-k}\big(2G_F - m I_k\big). \label{eq:hess0}
+\end{align}
+Hence $h = 0$ is a non-degenerate strict local minimum of $\Esqcl$ if and only if
+\begin{equation}
+  s_F = 0 \qquad \text{and} \qquad \lmin(G_F) > \frac{m}{2}.
+  \label{eq:crit}
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+At $h = 0$, $K_v(0) = 2^{-k}$, $\nabla K_v(0) = 2^{-k} v$, and $(\nabla^2 K_v(0))_{ab} = 2^{-k} v_a v_b (1 - \delta_{ab})$. Applying $\nabla(K_v^2) = 2K_v\nabla K_v$ and $\nabla^2(K_v^2) = 2\nabla K_v \nabla K_v^\top + 2K_v \nabla^2 K_v$ gives diagonal entries $2 \cdot 4^{-k} m$ and off-diagonal entries $4 \cdot 4^{-k}(G_F)_{ab}$, matching~\eqref{eq:hess0} since $(G_F)_{aa} = m$.
+\end{proof}
+
+\begin{corollary}[Parity Origin Traps and DAG Composition Counterexample]
+\label{cor:agg}
+For $k$-input parity ($\mathrm{XOR}_k$, $k \ge 3$), $m = 2^{k-1}$, $s_F = 0$, and $G_F = m I_k$, so $\nabla^2 \Esqcl(0) = 2 \cdot 4^{-k}(m I_k) = 2^{-k} I_k \succ 0$: the origin is always a strict local minimum. For an \emph{isolated} block under $\Esqagg = S_F^2$, differentiating twice at $h = 0$ gives
+\begin{equation}
+  \nabla^2 \Esqagg(0) \;=\; 2 \cdot 4^{-k}\big(m(G_F - m I_k) + s_F s_F^\top\big).
+  \label{eq:hess_agg}
+\end{equation}
+When $s_F = 0$, $\tr(G_F - m I_k) = 0$, so $\nabla^2 \Esqagg(0)$ can never be positive-definite (it is indefinite for saddles and vanishes identically for $\mathrm{XOR}_k$). However, multilinearity of $S_F$ does \emph{not} survive nonlinear DAG composition: substituting an internal gate $y = h_1 h_2$ into a single block $S(h_1, h_2, y)$ creates squared terms $h_1^2 h_2^2$ with non-zero diagonal curvature in free variables. Circuit-level behavior must therefore be validated empirically.
+\end{corollary}
+
+\paragraph{Interpolated energy and $\chi^2$-divergence representation.}
+To control the strength of the entropic term continuously while keeping the energy value at $h = 0$ invariant, define for $\alpha \in [0, 1]$:
+\begin{equation}
+  \widetilde{E}_\alpha(h)
+  \;=\; \alpha\,\Esqagg(h) + (1 - \alpha)\,m\,\Esqcl(h)
+  \;=\; m\,E_\alpha(h),
+  \label{eq:interp_def}
+\end{equation}
+where $\widetilde{E}_0 = m\,\Esqcl$, $\widetilde{E}_1 = \Esqagg$, and $\widetilde{E}_\alpha(0) = m^2 4^{-k}$ for all $\alpha$. Let $U_F = (1/m, \dots, 1/m)$ denote the uniform distribution on $F$ and recall Pearson's $\chi^2$-divergence $\chi^2(p \| U_F) = m\sum_{v\in F} p_v^2 - 1 = m e^{-H_2(p)} - 1 \ge 0$.
+
+\begin{proposition}[$\chi^2$ Representation and Origin Stability Threshold]
+\label{prop:interp}
+For any canonical block $(k, F)$ and any $\alpha \in [0, 1]$:
+\begin{enumerate}\setlength{\itemsep}{4pt}
+  \item \textup{\textbf{Exact $\chi^2$-divergence form:}} Whenever $S_F(h) > 0$,
+  \begin{equation}
+    \widetilde{E}_\alpha(h)
+    \;=\; S_F(h)^2\Big[1 + (1 - \alpha)\,\chi^2\big(p(h) \,\|\, U_F\big)\Big]
+    \;=\; S_F(h)^2\Big[1 + (1 - \alpha)\big(m e^{-H_2(p(h))} - 1\big)\Big].
+    \label{eq:chi2}
+  \end{equation}
+  \item \textup{\textbf{Origin Hessian and stability transition:}} At $h = 0$,
+  \begin{equation}
+    \nabla^2 \widetilde{E}_\alpha(0)
+    \;=\; m \cdot 4^{-k}\!\left[(4 - 2\alpha)\,G_F + \frac{2\alpha}{m}\,s_F s_F^\top - 2m I_k\right].
+    \label{eq:hess_alpha}
+  \end{equation}
+  For any balanced block ($s_F = 0$) whose origin is a non-degenerate strict minimum of $\Esqcl$ ($\lmin(G_F) > m/2$), $\nabla^2 \widetilde{E}_\alpha(0)$ loses positive definiteness at the exact critical threshold
+  \begin{equation}
+    \alpha^* \;=\; 2 - \frac{m}{\lmin(G_F)} \;\in\; (0, 1].
+    \label{eq:alpha_star}
+  \end{equation}
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+Substituting $\Esqcl = S_F^2 e^{-H_2(p)}$ into~\eqref{eq:interp_def} gives $\widetilde{E}_\alpha = S_F^2[\alpha + (1-\alpha)m e^{-H_2(p)}] = S_F^2[1 + (1-\alpha)(m e^{-H_2(p)} - 1)]$, establishing~\eqref{eq:chi2}. Combining~\eqref{eq:hess0} and~\eqref{eq:hess_agg} linearly yields
+\begin{align*}
+  \nabla^2 \widetilde{E}_\alpha(0)
+  &= 2\cdot 4^{-k}\Big[\alpha\big(m G_F - m^2 I_k + s_F s_F^\top\big) + (1-\alpha)m\big(2G_F - m I_k\big)\Big] \\
+  &= m\cdot 4^{-k}\!\left[(4-2\alpha)G_F + \frac{2\alpha}{m} s_F s_F^\top - 2m I_k\right].
+\end{align*}
+When $s_F = 0$, $\lmin(\nabla^2 \widetilde{E}_\alpha(0)) = 2m\cdot 4^{-k}[(2-\alpha)\lmin(G_F) - m]$ vanishes at $\alpha = \alpha^* = 2 - m/\lmin(G_F)$ and turns strictly negative for $\alpha > \alpha^*$.
+\end{proof}
+
+\begin{remark}[Higher-order terms at $\alpha = \alpha^*$ and Boolean-corner weighting]
+Proposition~\ref{prop:interp} characterizes the \emph{loss of positive definiteness} of the origin Hessian. At the boundary $\alpha = \alpha^*$ (such as $\mathrm{XOR}_k$, where $\lmin(G_F) = m$ gives $\alpha^* = 1$), $\nabla^2 \widetilde{E}_{\alpha^*}(0)$ is singular, and higher-order terms can remain relevant. Moreover, fixed $\alpha = 0.90 < 1$ leaves every block with $\alpha^* > 0.90$ (including $\mathrm{XOR}_k$) with a positive-definite origin Hessian---providing a static, pre-optimization counterpart to the dynamic Hessian-based destabilization of Yamashita et al.~\cite{yamashita20}, which we test directly in Section~\ref{sec:voter}. Note also that at any violated Boolean corner ($S_F = 1, \Esqcl = 1$), $\widetilde{E}_\alpha = \alpha + (1 - \alpha) m$ (for $\alpha = 0.90$, this equals $1.7, 1.9, 4.1,$ and $7.3$ for $m = 8, 10, 32,$ and $64$). Thus $\widetilde{E}_\alpha$ preserves the exact SAT solution set ($\widetilde{E}_\alpha = 0$) while weighting violated blocks linearly in $m$ at Boolean corners; the stop-gradient ablation below directly separates this cardinality-dependent reweighting from the entropic gradient itself.
+\end{remark}
+
+\paragraph{Exact stop-gradient decomposition for causal isolation.}
+Writing the block energy~\eqref{eq:chi2} as $\widetilde{E}_{\alpha,b} = w_b(h)\, S_b(h)^2$ with dynamic concentration weight $w_b(h) = 1 + (1-\alpha)\chi^2(p_b \| U_{F_b}) = \alpha + (1-\alpha)m_b e^{-H_{2,b}} \in [1, \alpha + (1-\alpha)m_b]$, its gradient splits identically into two mechanisms:
+\begin{equation}
+  \nabla \widetilde{E}_{\alpha,b}
+  \;=\; \underbrace{w_b(h)\,\nabla\big(S_b^2\big)}_{\text{dynamic block reweighting}}
+  \;+\; \underbrace{S_b^2\,\nabla w_b(h)}_{\text{direct entropic gradient}}.
+  \label{eq:m2_decomp}
+\end{equation}
+Holding $w_b$ fixed via stop-gradient ($\operatorname{sg}$) isolates four exact descent fields:
+(i)~pure aggregation $-\nabla S_b^2$;
+(ii)~reweighting only $-\operatorname{sg}(w_b)\nabla S_b^2$ (plus a mean-normalized variant $-\operatorname{sg}(w_b/\bar{w})\nabla S_b^2$ removing global step-size inflation under unnormalized integrators);
+(iii)~entropic gradient only $-\nabla S_b^2 - S_b^2\nabla w_b = -\nabla \widetilde{E}_{\alpha,b} - (1-\operatorname{sg}(w_b))\nabla S_b^2$; and
+(iv)~full $\widetilde{E}_\alpha$ descent $-\nabla \widetilde{E}_{\alpha,b}$.
+Note that the two intermediate fields are experimental vector fields rather than gradients of a scalar potential; their exact sum satisfies $g_{\mathrm{reweight}} + g_{\mathrm{entropic}} - g_{\mathrm{sq\_agg}} = g_{\widetilde{E}_\alpha}$, which we verify numerically to $< 3 \times 10^{-7}$ before running benchmarks.
+
+% =============================================================================
+\section{Methodology and Fused Triton GPU Engine}
+\label{sec:method}
+
+\paragraph{Differentiable circuit compilation.}
+To compare clause-level and block-level relaxations on identical problem graphs, we compile CNF instances into acyclic differentiable gate DAGs using \texttt{GeoElim v2} (bounded GF(2) parity elimination plus guarded multilinear AND/MAJ extraction; exact gate extensions and $50/50$ exhaustive solution-set equivalence checks are documented in Appendix~\ref{app:geoelim}). Remaining clauses sharing identical variable supports ($2 \le k_b \le 7$, $m_b \ge 2$) form the canonical blocks $\{B_b\}$. Non-block clauses (typically $0\text{--}15$) keep fixed clause-squared penalties across all compared energies.
+
+\paragraph{Benchmark suites.}
+We evaluate across four complementary testbeds covering $12$ real EPFL circuit families and $100\%$ of four-input $(k=4, |F|=10)$ predicates:
+\begin{enumerate}\setlength{\itemsep}{3pt}
+  \item \textbf{Exhaustive $B_4$ 4D census:} All $8{,}008 = \binom{16}{10}$ forbidden sets $(k=4, |F|=10)$, reduced under the $384$-element hypercube symmetry group $B_4$ into exactly $50$ orbits ($3$ planted circuits per orbit $= 150$ circuits, $d_{\mathrm{free}} = 28$, $24$ blocks), plus matched synthetic 2-layer controls (\texttt{Pred-Min}, \texttt{Mixed}, \texttt{Pred-Saddle}, \texttt{Pred-Grad}).
+  \item \textbf{Standard EPFL LUT-6 and AIG suite ($55$ runs, $54$ distinct CNFs):} $11$ configurations ($5$ planted input/output seeds each, mean $d_{\mathrm{free}} \in [16.6, 32.0]$ in Session~D; two seeds of \texttt{cavlc\_sz\_o5\_11} share an identical CNF) from $6$ source circuits of the EPFL Combinational Benchmark Suite~\cite{epfl}: $9$ LUT-6 configurations ($45$ runs, $44$ distinct CNFs, including $6$ representative circuits $= 30$ runs used for intensive sweeps and mechanism audits) plus $2$ zero-block AIG controls ($10$ runs).
+  \item \textbf{Large and full EPFL suite ($42$ runs, $37$ distinct CNFs, $11$ families):} $14$ larger/full LUT-6 circuits ($3$ seeds each, $T = 1{,}000$ steps) spanning $11$ distinct EPFL families---adding $6$ new families (\texttt{router}, \texttt{priority}, \texttt{arbiter}, \texttt{bar}, \texttt{max}, \texttt{voter}) alongside larger slices of \texttt{cavlc}, \texttt{multiplier}, \texttt{square}, \texttt{adder}, and \texttt{i2c}---scaling from $d_{\mathrm{free}} = 45$ up to $d_{\mathrm{free}} = 2{,}142$ free variables and $66{,}928$ block clauses. Because all three seeds produce identical CNFs on \texttt{router\_sz\_all} and \texttt{router\_dp\_all} and two seeds coincide on \texttt{voter\_sz\_all}, the $42$ runs cover $37$ distinct CNF formulas; we report both run-level ($/42$) and deduplicated formula-level ($/37$) solve counts.
+  \item \textbf{Controlled synthetic scaling ($60$ instances):} Planted 2-layer XOR-DAG + canonical $k=4, |F|=10$ block circuits at $d_{\mathrm{free}} \in \{32, 64, 128, 256\}$ ($n_{\mathrm{blk}} = \frac{3}{4}d_{\mathrm{free}} \in \{24, 48, 96, 192\}$), across \texttt{Pred-Min}, \texttt{Pred-Saddle}, and \texttt{Pred-Grad} ($5$ seeds each, $T = 1{,}000$).
+\end{enumerate}
+
+\paragraph{Optimizers, step normalization, and SAT checking.}
+Every run integrates $B = 4{,}096$ parallel trajectories initialized uniformly in $[-0.85, 0.85]^d$ using identical initial seeds across compared energies. We test four optimizers:
+(a)~capped Heun integration (both with standard non-block ERT weights as in CTDS and with globally fixed weights \texttt{noERT}, $a_c \equiv 1$);
+(b)~per-step normalized gradient descent $z_{t+1} = \operatorname{clip}(z_t - \eta\,\nabla E / (\|\nabla E\|_2 + 10^{-8}), -1, 1)$ (\texttt{noERT}), which effectively controls per-step gradient magnitude across energies (though not strictly scale-invariant near $\|\nabla E\| \sim 10^{-8}$ or under box clipping);
+(c)~normalized momentum ($\eta = 0.20, \mu = 0.70$, \texttt{noERT}); and
+(d)~Adam ($\mathrm{lr} \in \{0.05, 0.10\}$, $\beta_1 = 0.9, \beta_2 = 0.999$, \texttt{noERT}).
+Every reported SAT witness is independently verified on the original uncompiled CNF on CPU ($0$ verification failures across all runs). On the optimizer/horizon generalization suite ($T=120$ vs.\ $T=500$, Section~\ref{sec:scale}), SAT is checked at \emph{every single step} (\texttt{check\_every = 1}) from the same trajectory run, guaranteeing exact monotonicity ($\text{hits}(500) \ge \text{hits}(120)$ across $420/420$ pairs; $0$ violations).
+
+\paragraph{Fused single-pass Triton GPU engine.}
+Our initial clause-level PyTorch implementation materialized $(B, m, k)$ clause tensors and a dense $(m k, n)$ scatter matrix, bottlenecking at $26.65\,\mathrm{ms/step}$ on \texttt{square\_sz\_o0\_12} ($d = 28$) and $188.30\,\mathrm{ms/step}$ on \texttt{square\_sz\_o0\_20} ($d = 118$, $5{,}339$ clauses) on an NVIDIA Tesla T4. To enable large-scale and long-horizon experiments, we built a wire-major $(n, B)$ engine powered by two fused Triton 3.8 kernels:
+(1)~a single-pass block kernel loading each block's $k_b \le 7$ wires once into GPU registers, looping over compact 1-byte sign masks to accumulate $S_b$, $K_{2,b}$, $\sum_c \partial K_c/\partial h_j$, and $\sum_c K_c \partial K_c/\partial h_j$ simultaneously for all six policies (plus optional inline R\'enyi-2 accumulation), and writing only $k_b$ coalesced updates; and
+(2)~a 128-bit truth-table SAT checker evaluating up to $66{,}928$ clauses in $< 0.05\,\mathrm{ms}$ with zero intermediate VRAM.
+Relative to our clause-level PyTorch reference on Tesla T4 ($B = 4{,}096$), the fused Triton engine achieves a \textbf{$36.27\times$ speedup} on \texttt{square\_sz\_o0\_12} ($26.646 \to 0.735\,\mathrm{ms/step}$) and a \textbf{$159.51\times$ speedup} on \texttt{square\_sz\_o0\_20} ($188.302 \to 1.180\,\mathrm{ms/step}$), while matching reference gradients to relative error $1.1\times 10^{-7}$--$2.6\times 10^{-7}$ across all six policies. (Note that Session~B drew initial batches on GPU using CUDA Philox RNG and used the standalone \texttt{geo\_elim\_v2.py} module, whereas Sessions~C--G generate initial batches on CPU via MT19937 and use the inline \texttt{GeoElim v2} implementation verified on the same $50/50$ exhaustive benchmark, accounting for minor $d_{\mathrm{free}}$ and $\le 0.2$\,pp aggregate differences relative to Session~B.)
+
+\paragraph{Reporting discipline.}
+Throughout the paper, we report \emph{instances solved} (at least one verified SAT trajectory among $4{,}096$) strictly separately from \emph{mean per-trajectory SAT hit rate} (percentage of trajectories reaching SAT). Because the $55$ standard EPFL instances come from $6$ source circuits and the $42$ large EPFL instances come from $11$ families, we supplement paired win/tie/loss counts with $6$-circuit cluster-bootstrap $95\%$ CIs and \emph{leave-one-circuit-out} / \emph{leave-one-family-out} checks.
+
+% =============================================================================
+\section{Beyond Origin Traps: Census, Three-Regime Dynamics, and Causal Isolation}
+\label{sec:causal}
+
+\subsection{Exhaustive 4D Census: Origin Traps Are Rare, Entropic Drag Is General}
+
+Enumerating all $8{,}008$ forbidden sets with $(k=4, |F|=10)$ under hypercube symmetry $B_4$ yields exactly $50$ equivalence orbits (verified independently by exact Python census; Table~\ref{tab:census}). Only $2$ orbits ($104$ predicates, $1.30\%$) possess a strict local minimum at the origin ($s_F = 0, \lmin > 5$: \texttt{Pred-Min} with $\lmin = 8$ and \texttt{StrictMin-Weak} with $\lmin = 10 - 2\sqrt{5} \approx 5.528$), and $1$ orbit ($48$ predicates, $0.60\%$) is an origin saddle ($s_F = 0, \lmin = 8 - 4\sqrt{2} \approx 2.343$). The remaining $47$ orbits ($98.11\%$ of predicates) are \emph{non-stationary} at $h = 0$ ($s_F \neq 0$).
+
+\begin{table}[t]
+\centering
+\caption{Exhaustive census of all $8{,}008$ $(k=4, |F|=10)$ predicates ($50$ $B_4$ orbits, $150$ circuits, Heun $\Delta t = 0.12$, $T = 120$). Mean per-trajectory SAT rate (\%) and solved instances out of each class total (\texttt{gnorm} $\Esqcl$ and $m\,\Esqcl$ from \texttt{risultati\_exp4\_mechanisms.json}; $\Esqcl$, $\Esqagg$, and $\Ereg$ from \texttt{risultati\_exp5\_v3.json} on identical seeds).}
+\label{tab:census}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Geometric Class & Orbits (Preds.) & $\Esqcl$ & \texttt{gnorm} $\Esqcl$ & $m\,\Esqcl$ & $\Esqagg$ & $\Ereg$ \\
+\midrule
+Strict origin min & 2 (104;\, 1.3\%) & 0.02\% (4/6) & 0.02\% (4/6) & 0.01\% (2/6) & 2.72\% (6/6) & \textbf{7.74\%} (6/6) \\
+Origin saddle & 1 (48;\, 0.6\%) & 0.02\% (2/3) & 0.02\% (2/3) & 0.25\% (1/3) & 2.85\% (3/3) & \textbf{4.96\%} (3/3) \\
+Non-stat., $H \succ 0$ & 30 (5,136;\, 64.1\%) & 0.33\% (64/90) & 2.94\% (66/90) & 11.53\% (65/90) & 13.44\% (90/90) & \textbf{20.86\%} (90/90) \\
+Non-stat., $H$ indef. & 17 (2,720;\, 34.0\%) & 0.21\% (35/51) & 1.33\% (41/51) & 13.62\% (45/51) & 13.29\% (51/51) & \textbf{20.68\%} (51/51) \\
+\midrule
+\textbf{Unweighted (150)} & 50 (150 circ.) & 0.27\% (105) & 2.22\% (113) & 11.56\% (113) & 12.75\% (150) & \textbf{19.96\%} (150) \\
+\textbf{8,008-weighted} & 8,008 preds. & 0.27\% & 2.23\% & 13.41\% & 14.08\% & \textbf{22.03\%} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Two important nuances emerge from Table~\ref{tab:census} and our matched 4D synthetic controls (\nolinkurl{risultati_exp1_exp2.json}):
+\begin{itemize}\setlength{\itemsep}{3pt}
+  \item \textbf{Beyond origin minima:} Even though $98.7\%$ of predicates have no origin minimum ($98.11\%$ non-stationary plus $0.60\%$ origin saddle), unscaled $\Esqcl$ achieves only $0.27\%$ ($105/150$ solved), and on our matched 2-layer controls (\texttt{Pred-Min}, \texttt{Mixed}, \texttt{Pred-Saddle}, \texttt{Pred-Grad}), wire concentration $|h| < 0.15$ at $t=120$ under $\Esqcl$ remains high across both trapped variants (\texttt{Pred-Min} $53.7\%$, \texttt{Mixed} $51.3\%$) and untrapped controls (\texttt{Pred-Saddle} $44.4\%$, \texttt{Pred-Grad} $35.3\%$), whereas $\Esqagg$ reduces wire collapse to $3.4\text{--}5.1\%$ ($1.1\text{--}1.2\%$ under $\Elinagg$) and solves $150/150$ orbit circuits.
+  \item \textbf{Role of energetic scale:} Rescaling clause-squared energy by $m = 10$ ($m\,\Esqcl$) recovers a substantial fraction of the mean gap on untrapped orbits ($11.56\%$ unweighted, $13.41\%$ weighted, and $13.62\%$ vs.\ $13.29\%$ on \texttt{non\_stat\_indef}), yet still fails on $37/150$ circuits ($113/150$ solved, $0.01\%$ on \texttt{strict\_min}). Thus energetic scale explains part of the gap in simple untrapped regimes, whereas block aggregation and $\Ereg$ ($19.96\%$ unweighted, $22.03\%$ weighted, $150/150$ solved, $50/50$ orbit wins) deliver far higher reliability across all geometric classes.
+\end{itemize}
+
+\subsection{Early-Step, Matched Common-Failure, and Direct Spin-Polarization Audits}
+
+To test whether the R\'enyi-2 entropy separation is merely a byproduct of faster termination or differing unsolved subpopulations, and to verify directly what happens to the Boolean variables $z \in [-1, 1]^d$, we ran all six formulations from \emph{identical} initial batches ($B = 4{,}096$) across the $30$ representative EPFL LUT-6 instances under both \texttt{NormGD} ($\eta = 0.20$, \texttt{noERT}) and \texttt{Heun} ($\Delta t = 0.12$, \texttt{noERT}). We handle $S_b = 0$ explicitly by masking to active blocks ($S_b > \tau$, tested at $\tau = 10^{-6}$ and $\tau = 10^{-3}$, plus equal-weight per-block averaging) and evaluate both:
+(i)~\emph{early-step dynamics at $t = 5$}---both across all $30$ instances and restricted strictly to the zero-hit subset of instances with zero satisfying trajectories observed at both $t = 0$ and $t = 5$ across every formulation ($16/30$ instances under \texttt{NormGD}, $11/30$ under \texttt{Heun}); and
+(ii)~the \emph{matched common-failure intersection}---the exact same initial conditions failing under all four core energies (mean $1{,}794$ seeds/instance across $24$ non-empty instances under \texttt{NormGD}, $2{,}109$ across $25$ under \texttt{Heun}), which eliminates between-method subpopulation mismatch while still conditioning on joint failure.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig2_entropy_and_spins.pdf}
+  \caption{Direct mechanistic evidence on $30$ EPFL LUT-6 instances (\texttt{NormGD} $\eta=0.20$, \texttt{noERT}), evaluated on \emph{matched common-failure trajectories with identical initial conditions} (mean $1{,}794$/instance across $24$ instances with non-empty intersection). (a)~Normalized R\'enyi-2 violation entropy $H_2(p)/\ln m_b$ ($\pm$ SEM across instances) separates already within the shaded early window ($t \le 5$). (b)~Direct Boolean variable polarization $|z_i|$, corner fraction $|z_i|>0.90$, and binary decision entropy $H_{\mathrm{spin}}$ at $t = 120$ reveal three distinct dynamical regimes.}
+  \label{fig:entropy_spins}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Early-step ($t=5$, all $30$ instances and zero-hit subset) and matched common-failure ($t=120$, identical initial conditions) diagnostics on $30$ EPFL LUT-6 instances (\texttt{noERT}). Decision entropy $H_{\mathrm{spin}} = \frac{1}{d}\sum_i H_{\mathrm{bin}}(\frac{1+z_i}{2}) \in [0, 1]$\,bits; \texttt{flips} is cumulative sign flips per free variable; \texttt{unsat} is the fraction of CNF clauses violated by $\operatorname{sign}(z)$.}
+\label{tab:m1_m3}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Formulation & $H_2$ ($t{=}5$, all) & $H_2$ ($t{=}5$, 0-hit) & $H_2$ ($t{=}120$, CF) & Mean $|z_i|$ & $|z_i|>0.90$ & $H_{\mathrm{spin}}$ (bits) & Flips/var & Unsat cl. \\
+\midrule
+\multicolumn{9}{@{}l}{\emph{Per-step Normalized GD ($\eta = 0.20$; $16/30$ 0-hit inst.; mean $1{,}794$ common-failure seeds/inst.; $t=0$: $H_2 = 0.671$)}} \\
+$\Esqcl$ & 0.862 & 0.865 & 0.890 & 0.204 & 7.8\% & 0.882 & 6.02 & 0.64\% \\
+$m_b \Esqcl$ & 0.869 & 0.874 & 0.924 & 0.162 & 5.6\% & 0.916 & 11.69 & 0.67\% \\
+$\Esqagg$ & 0.653 & 0.654 & 0.059 & 0.925 & 86.4\% & 0.108 & 0.49 & 0.20\% \\
+Reweight-only & 0.657 & 0.660 & 0.059 & 0.938 & 87.2\% & 0.098 & 0.38 & 0.20\% \\
+Entropic-only & 0.819 & 0.829 & 0.374 & 0.820 & 58.9\% & 0.322 & 0.63 & \textbf{0.14\%} \\
+$\Ereg$ & 0.810 & 0.822 & 0.222 & 0.884 & 74.0\% & 0.194 & 0.60 & 0.16\% \\
+\midrule
+\multicolumn{9}{@{}l}{\emph{Unnormalized Heun ($\Delta t = 0.12$; $11/30$ 0-hit inst.; mean $2{,}109$ common-failure seeds/inst.; $t=0$: $H_2 = 0.671$)}} \\
+$\Esqcl$ & 0.747 & 0.760 & 0.942 & 0.200 & 0.0\% & 0.949 & 0.14 & 0.80\% \\
+$m_b \Esqcl$ & 0.937 & 0.925 & 0.912 & 0.156 & 4.6\% & 0.923 & 0.76 & 0.60\% \\
+$\Esqagg$ & 0.666 & 0.668 & 0.065 & 0.914 & 83.8\% & 0.130 & 0.34 & 0.20\% \\
+Reweight-only & 0.656 & 0.659 & 0.053 & 0.940 & 87.9\% & 0.093 & 0.38 & 0.19\% \\
+Entropic-only & 0.814 & 0.832 & 0.511 & 0.683 & 39.7\% & 0.483 & 0.48 & 0.23\% \\
+$\Ereg$ & 0.809 & 0.828 & 0.336 & 0.787 & 59.3\% & 0.322 & 0.49 & 0.21\% \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Figure~\ref{fig:entropy_spins} and Table~\ref{tab:m1_m3} establish two key findings:
+\begin{enumerate}\setlength{\itemsep}{3pt}
+  \item \textbf{Early entropy divergence on zero-hit instances and matched common-failure seeds:} Note that in Session~E the cumulative hit flag was updated every $6$ steps, while instantaneous state checks at $t=5$ already register new hits on the easiest circuits (e.g., $3{,}523$ satisfying trajectories vs.\ $1{,}019$ at $t=0$ under \texttt{NormGD} $\Esqagg$). Restricting strictly to the $16/30$ (\texttt{NormGD}) and $11/30$ (\texttt{Heun}) instances with zero satisfying trajectories observed at both $t=0$ and $t=5$ across all policies, $H_2/\ln m_b$ still separates cleanly by $t=5$ (under \texttt{NormGD}, from $0.671$ to $0.865\text{--}0.874$ for clause-squared energies, $0.654\text{--}0.660$ for $\Esqagg$/reweight-only, and $0.822\text{--}0.829$ for $\Ereg$/entropic-only; the same split holds on the matched common-failure intersection at $t=5$, $0.864\text{--}0.872$ vs.\ $0.654\text{--}0.659$ vs.\ $0.818\text{--}0.827$, and widens to $0.890\text{--}0.942$ vs.\ $0.053\text{--}0.065$ vs.\ $0.222\text{--}0.511$ at $t=120$, invariant under $\tau = 10^{-3}$). While ruling out transient hits at intermediate steps $t \in \{1,\dots,4\}$ would require every-step checking inside the entropy audit, these zero-hit and common-failure slices show that early entropy divergence is not driven by easier solved circuits.
+  \item \textbf{Direct confirmation of three dynamical regimes on Boolean spins:} Direct measurements of $z \in [-1, 1]^d$ confirm that violation entropy corresponds closely to variable commitment:
+  (i)~\emph{interior stagnation} under $\Esqcl$ and $m_b \Esqcl$ ($|z| \approx 0.16\text{--}0.20$, $H_{\mathrm{spin}} \approx 0.88\text{--}0.95$\,bits, high sign chattering of $6.0\text{--}11.7$ flips/variable under \texttt{NormGD}, $0.60\text{--}0.80\%$ violated clauses);
+  (ii)~\emph{premature corner lock-in} under pure $\Esqagg$ and reweight-only ($|z| \approx 0.91\text{--}0.94$, $84\text{--}88\%$ of variables locked at $|z_i| > 0.90$, $H_{\mathrm{spin}} \approx 0.09\text{--}0.13$\,bits, nearly frozen at $0.34\text{--}0.49$ flips/variable); and
+  (iii)~\emph{controlled exploration} under entropic-only and $\Ereg$ ($|z| \approx 0.79\text{--}0.88$, $H_{\mathrm{spin}} \approx 0.19\text{--}0.32$\,bits, $30\text{--}60\%$ higher sign-flip mobility, and lower rounded clause violations: $0.14\text{--}0.16\%$ on common-failure seeds, $0.08\%$ vs.\ $0.13\%$ overall).
+\end{enumerate}
+
+\subsection{Stop-Gradient Ablation: Isolating the Direct Entropic Gradient}
+
+Applying the exact decomposition~\eqref{eq:m2_decomp} across both $30$ EPFL LUT-6 circuits and all $50$ $B_4$ orbits ($150$ circuits) cleanly separates dynamic block reweighting ($-w_b \nabla S_b^2$) from the direct entropic gradient ($-S_b^2 \nabla w_b$).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig3_causal_ablation_m2.pdf}
+  \caption{Stop-gradient causal ablation~\eqref{eq:m2_decomp} isolating dynamic block reweighting ($-w_b\nabla S_b^2$) from the direct entropic gradient ($-S_b^2\nabla w_b$). (a)~Across normalized/adaptive optimizers (\texttt{NormGD}, \texttt{Adam}, \texttt{Momentum}) and mean-normalized \texttt{Heun} (\texttt{rew\_mn} in Table~\ref{tab:m2_ablation}), relative reweighting alone adds $\le 1.4$\,pp while the direct entropic gradient drives virtually the entire gain; under unnormalized \texttt{Heun}, unnormalized \texttt{reweight} adds $+3.35$\,pp on EPFL ($+1.39$\,pp on orbits) via gradient-norm inflation and acts synergistically with the entropic gradient in full $\Ereg$. (b)~On all $50$ $B_4$ symmetry orbits (\texttt{NormGD}), entropic-only beats reweight-only on $50/50$ orbits across all four geometric classes.}
+  \label{fig:m2_ablation}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Exact stop-gradient causal ablation~\eqref{eq:m2_decomp} across $30$ EPFL LUT-6 instances and all $50$ $B_4$ orbits ($150$ circuits, \texttt{noERT}). Mean-normalized reweighting (\texttt{rew\_mn}) preserves relative weights $w_b/\bar{w}$ with unit mean active weight under Heun (mathematically identical to \texttt{reweight} under \texttt{NormGD}).}
+\label{tab:m2_ablation}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Suite \& Integrator & $\Esqagg$ & \texttt{rew\_mn} & \texttt{reweight} & \texttt{entropic} & $\Ereg$ & \texttt{entropic} vs.\ \texttt{reweight} \\
+\midrule
+EPFL 30 (\texttt{NormGD} $\eta{=}0.20$) & 35.30\% & --- & 36.60\% & \textbf{52.75\%} & 52.30\% & \textbf{28W/2T/0L} ($+16.15$\,pp) \\
+EPFL 30 (\texttt{NormGD} $\eta{=}0.35$) & 35.54\% & --- & 36.91\% & \textbf{53.29\%} & 52.37\% & \textbf{28W/2T/0L} ($+16.38$\,pp) \\
+EPFL 30 (\texttt{Heun} $\Delta t{=}0.12$) & 33.23\% & 33.18\% & 36.58\% & 37.89\% & \textbf{44.56\%} & 18W/2T/10L ($+1.31$\,pp) \\
+\midrule
+50 $B_4$ Orbits (\texttt{NormGD} $0.20$) & 12.43\% & --- & 12.61\% & \textbf{20.97\%} & 20.36\% & \textbf{50W/0T/0L} ($+8.36$\,pp) \\
+50 $B_4$ Orbits (\texttt{Heun} $0.12$) & 12.75\% & 13.05\% & 14.14\% & 19.17\% & \textbf{19.96\%} & \textbf{50W/0T/0L} ($+5.03$\,pp) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Figure~\ref{fig:m2_ablation} and Table~\ref{tab:m2_ablation} yield a sharp causal verdict:
+\begin{itemize}\setlength{\itemsep}{3pt}
+  \item \textbf{Relative block reweighting has minimal effect:} Under Heun, mean-normalized reweighting (\texttt{rew\_mn}) changes hit rate by $-0.05$\,pp on EPFL ($33.18\%$ vs.\ $33.23\%$) and $+0.30$\,pp on the $50$ $B_4$ orbits ($13.05\%$ vs.\ $12.75\%$). Under \texttt{NormGD}, where any global scalar factor cancels, \texttt{reweight} adds only $+0.18$\,pp on the $50$ orbits and $+1.30\text{--}1.37$\,pp on EPFL.
+  \item \textbf{The direct entropic gradient accounts for the gain:} Under \texttt{NormGD}, \texttt{entropic} alone improves over $\Esqagg$ by $+17.45$\,pp ($\eta=0.20$) and $+17.75$\,pp ($\eta=0.35$) on EPFL ($28\text{W}/2\text{T}/0\text{L}$ vs.\ both $\Esqagg$ and \texttt{reweight}; leave-one-circuit-out range $[+13.56, +19.61]$\,pp) and by $+8.54$\,pp on the $50$ $B_4$ orbits ($50\text{W}/0\text{T}/0\text{L}$ across every geometric class), slightly exceeding full $\Ereg$.
+  \item \textbf{Synergy under unnormalized Heun:} On EPFL under unnormalized \texttt{Heun} ($\Delta t = 0.12$), \texttt{entropic} ($37.89\%$) still beats $\Esqagg$ and \texttt{rew\_mn}, but full $\Ereg$ reaches $44.56\%$. Table~\ref{tab:m1_m3} explains why: under small unnormalized steps, the non-conservative \texttt{entropic} field keeps variables slightly under-polarized ($|z| = 0.683$, $H_{\mathrm{spin}} = 0.483$), whereas in the conservative energy $\Ereg$, the factor $w_b \ge 1$ grows as blocks concentrate ($w_b \approx 2.5$), strengthening corner attraction toward the optimal balance ($|z| = 0.787$, $H_{\mathrm{spin}} = 0.322$). Once step lengths are normalized (\texttt{NormGD}), \texttt{entropic} reaches that sweet spot directly.
+\end{itemize}
+
+% =============================================================================
+\section{Fixed-Parameter Transfer, Optimizer Robustness, and Scaling}
+\label{sec:scale}
+
+\subsection{Origin Stability Transition and Fixed-Parameter Transfer (\texorpdfstring{$\alpha = 0.90$}{alpha = 0.90})}
+
+Sweeping $\alpha \in [0, 1]$ along $E_\alpha$ on four balanced 4D predicates (Figure~\ref{fig:spectral}a) illustrates the relationship between local origin stability (Proposition~\ref{prop:interp}) and circuit-level hit rate: \texttt{StrictMin-Weak} ($\lmin = 10 - 2\sqrt{5} \approx 5.528$, $\alpha^* \approx 0.191$) and \texttt{Pred-Min} ($\lmin = 8$, $\alpha^* = 0.750$) remain near $0\%$ below their respective thresholds and rise progressively above $\alpha^*$ (with \texttt{StrictMin-Weak} taking off earlier than \texttt{Pred-Min}, while \texttt{XOR4} at $\alpha^* = 1.000$ activates only near $\alpha \ge 0.95$). Note that Proposition~\ref{prop:interp} predicts the local origin curvature change rather than the global circuit hit-rate threshold directly. Surprisingly, all variants---including untrapped \texttt{Pred-Saddle}---peak in the interior band $\alpha \in [0.85, 0.95]$ rather than at $\alpha = 1.00$.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig4_spectral_transition.pdf}
+  \caption{(a)~Interpolation sweep along $E_\alpha$ on four balanced 4D predicates (\texttt{Heun}, $T=120$): vertical dotted lines mark the Proposition~\ref{prop:interp} local origin-curvature thresholds ($\alpha^* \approx 0.191$ for \texttt{StrictMin-Weak}, $0.75$ for \texttt{Pred-Min}, $1.00$ for \texttt{XOR4}); \texttt{StrictMin-Weak} and \texttt{Pred-Min} rise above $\alpha^*$, \texttt{XOR4} activates already at $\alpha = 0.95$, and all four variants peak in $[0.85, 0.95]$. (b)~Fixed-parameter transfer of $\Ereg$ ($\alpha = 0.90$) across all four geometric classes of the $8{,}008$-predicate $B_4$ census (and $8{,}008$-weighted mean).}
+  \label{fig:spectral}
+\end{figure}
+
+We fix $\alpha = 0.90$ from this 4D sweep without any per-benchmark retuning and evaluate \emph{fixed-parameter transfer} (held out from the $\alpha$-selection sweep, though using benchmark families present in the overall study) on two suites:
+\begin{itemize}\setlength{\itemsep}{3pt}
+  \item \textbf{All $50$ $B_4$ orbits ($150$ circuits, Figure~\ref{fig:spectral}b):} $\Ereg$ beats pure $\Esqagg$ on \textbf{$50/50$ orbits} ($19.96\%$ vs.\ $12.75\%$ unweighted; $22.03\%$ vs.\ $14.08\%$ weighted over all $8{,}008$ predicates; and still $50/50$ at $18.51\%$ unweighted / $20.52\%$ weighted when rescaled to match initial $\|\nabla \Esqagg\|$).
+  \item \textbf{All $55$ standard EPFL runs ($54$ distinct CNFs, Figure~\ref{fig:epfl55}):} Under standard \texttt{Heun} ($\Delta t = 0.12$), full block aggregation raises solved runs from $38/55$ ($37/54$ distinct CNFs, $6.01\%$) under $\Esqcl$ to $55/55$ ($54/54$ distinct CNFs, $29.67\%$, improving $45/45$ LUT-6 runs while matching identically on the $10$ zero-block AIG controls). Fixed $\Ereg$ rises further to \textbf{$36.77\%$} overall and \textbf{$41.50\%$} across the $45$ LUT-6 instances ($41\text{W}/2\text{T}/2\text{L}$ vs.\ $\Esqagg$, $6$-circuit cluster-bootstrap $95\%$ CI $[+3.74, +12.13]$\,pp). Importantly, when $\Ereg$ is rescaled to match initial $\|\nabla \Esqagg\|$ under unnormalized \texttt{Heun} (\texttt{reg\_090\_gnorm} in \texttt{risultati\_exp5\_v3.json}), the mean hit rate drops to $24.21\%$ ($55/55$, $26.15\%$ on $45$ LUT-6), reversing the ordering vs.\ $\Esqagg$ ($29.67\%$) and confirming that gradient scale and step size interact significantly under unnormalized integrators (whereas normalized and adaptive optimizers below remove global scale dependence and preserve large gains). Under \emph{leave-one-circuit-out} across the $6$ source circuits (Appendix Table~\ref{tab:loco}), $\Esqagg - \Esqcl$ stays in $[+16.43, +35.91]$\,pp and $\Ereg - \Esqagg$ stays in $[+5.81, +8.79]$\,pp (all $55$) and $[+7.26, +10.25]$\,pp ($45$ LUT-6); under \texttt{NormGD} ($\eta = 0.20$, $30$ LUT-6), $\Ereg - \Esqagg$ stays in $[+15.04, +20.34]$\,pp across every fold.
+\end{itemize}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig5_epfl_benchmarks.pdf}
+  \caption{Fixed-parameter transfer on the $55$ standard EPFL instances (\texttt{Heun} $\Delta t = 0.12$). (a)~Paired log-log comparison of $\Ereg$ vs.\ $\Esqcl$ (zero-hit entries plotted on the explicit $0.008\%$ floor band; $10$ AIG controls lie identically on the diagonal). (b)~Per-configuration breakdown across all $9$ EPFL LUT-6 circuits ($5$ seeds each), showing consistent gains on both flagged (\texttt{POS}) and unflagged (\texttt{NEG}, $n_{\mathrm{smin}}=0$) circuits.}
+  \label{fig:epfl55}
+\end{figure}
+
+\subsection{Optimizer and Long-Horizon Generalization (\texttt{check\_every = 1})}
+
+To test whether the entropic bias is specific to our integrator or short horizons ($T = 120$), Table~\ref{tab:optimizers} evaluates all six formulations on the $30$ representative EPFL LUT-6 circuits under \textbf{Adam} ($\mathrm{lr} = 0.05, 0.10$), \textbf{Normalized Momentum} ($\mu = 0.70$), and \textbf{Normalized GD} up to $T = 500$ steps with exact every-step SAT verification (\texttt{check\_every = 1}).
+
+\begin{table}[t]
+\centering
+\caption{Optimizer and long-horizon generalization on $30$ standard EPFL LUT-6 instances (\texttt{noERT}, exact every-step verification \texttt{check\_every = 1}, $0/420$ monotonicity violations between $T=120$ and $T=500$). Format: mean per-trajectory SAT rate (solved instances / 30).}
+\label{tab:optimizers}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Optimizer \& Horizon & $\Esqcl$ & $m_b \Esqcl$ & $\Esqagg$ & \texttt{reweight} & \texttt{entropic} & $\Ereg$ \\
+\midrule
+Adam ($\mathrm{lr}{=}0.05$, $T{=}120$) & 18.14\% (25) & 17.26\% (24) & 32.89\% (30) & 34.03\% (30) & 48.62\% (30) & \textbf{48.95\%} (30) \\
+Adam ($\mathrm{lr}{=}0.10$, $T{=}120$) & 22.12\% (25) & 17.86\% (24) & 33.46\% (30) & 34.50\% (30) & \textbf{52.54\%} (30) & 50.51\% (30) \\
+Adam ($\mathrm{lr}{=}0.10$, $T{=}500$) & 24.72\% (25) & 17.86\% (24) & 33.96\% (30) & 34.65\% (30) & \textbf{54.26\%} (30) & 50.65\% (30) \\
+NormMom ($\eta{=}0.20$, $T{=}120$) & 24.08\% (20) & 17.14\% (23) & 35.19\% (30) & 36.11\% (30) & \textbf{54.14\%} (30) & 52.31\% (30) \\
+NormGD ($\eta{=}0.20$, $T{=}120$) & 20.56\% (19) & 17.05\% (21) & 35.30\% (30) & 36.60\% (30) & \textbf{52.84\%} (30) & 52.33\% (30) \\
+NormGD ($\eta{=}0.20$, $T{=}500$) & 23.85\% (19) & 17.05\% (21) & 35.57\% (30) & 37.13\% (30) & \textbf{55.01\%} (30) & 52.60\% (30) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Even Adam's per-coordinate adaptive second-moment scaling does not eliminate the hidden entropic bias: after $500$ steps of Adam ($\mathrm{lr} = 0.10$), unsolved-trajectory $H_2/\ln m_b$ remains $0.875$ ($\Esqcl$) and $0.922$ ($m_b\Esqcl$) versus $0.057$ ($\Esqagg$), $0.052$ (\texttt{reweight}), $0.401$ (\texttt{entropic}), and $0.215$ ($\Ereg$). Across every optimizer and horizon, \texttt{reweight} adds only $0.7\text{--}1.6$\,pp over $\Esqagg$, whereas \texttt{entropic} delivers $+14.6$ to $+19.6$\,pp over \texttt{reweight} ($25\text{W}/4\text{T}/1\text{L}$ on Adam, $27\text{W}/3\text{T}/0\text{L}$ on Momentum, $28\text{W}/2\text{T}/0\text{L}$ on NormGD).
+
+\subsection{Large and Full EPFL Circuits (\texorpdfstring{$d = 45$ to $2{,}142$}{d = 45 to 2142}) and Controlled Scaling}
+
+Using our fused Triton engine, we scaled to $14$ larger/full EPFL circuits spanning $11$ families ($42$ instances, $T = 1{,}000$, $B = 4{,}096$; Table~\ref{tab:large_epfl} and Figure~\ref{fig:scale}a; full per-circuit tables for both \texttt{NormGD} and \texttt{Adam} appear in Appendix~\ref{app:tables}).
+
+\begin{table}[t]
+\centering
+\caption{Summary across $14$ larger/full EPFL circuits ($11$ families, $42$ instances, $d_{\mathrm{free}} \in [45, 2{,}142]$, up to $66{,}928$ block clauses, $T = 1{,}000$, $B = 4{,}096$). Representative individual circuits show Adam ($\mathrm{lr} = 0.10$) SAT hit rate (\%) and solved instances out of $3$ (bottom row: \texttt{voter} final violated block fraction \%).}
+\label{tab:large_epfl}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Circuit / Aggregate ($d_{\mathrm{free}}$, blks) & $\Esqcl$ & $m_b \Esqcl$ & $\Esqagg$ & \texttt{reweight} & \texttt{entropic} & $\Ereg$ \\
+\midrule
+\texttt{cavlc\_dp\_all} ($53$, $53$) & 0.00\% (0) & 0.00\% (0) & 16.70\% (3) & 13.84\% (3) & 24.61\% (3) & \textbf{37.24\%} (3) \\
+\texttt{mult\_dp\_o0\_10} ($90$, $78$) & 0.00\% (0) & 0.00\% (0) & 0.03\% (3) & 0.03\% (2) & \textbf{6.49\%} (3) & 2.09\% (3) \\
+\texttt{adder\_dp\_o0\_40} ($125$, $84$) & 0.00\% (0) & 0.00\% (0) & 0.62\% (3) & 0.68\% (3) & 14.75\% (3) & \textbf{15.27\%} (3) \\
+\texttt{i2c\_sz\_all} ($175$, $162$) & 0.26\% (2) & 0.20\% (2) & 20.29\% (3) & 15.06\% (3) & 24.13\% (3) & \textbf{26.99\%} (3) \\
+\texttt{priority\_sz\_all} ($206$, $85$) & 0.00\% (0) & 0.31\% (2) & 1.09\% (3) & 0.83\% (3) & \textbf{21.43\%} (3) & 4.45\% (3) \\
+\texttt{adder\_sz\_all} ($255$, $127$) & 48.62\% (3) & 47.86\% (3) & 50.83\% (3) & 48.48\% (3) & \textbf{86.09\%} (3) & 82.01\% (3) \\
+\texttt{arbiter\_sz\_o0\_16} ($384$, $140$) & \textbf{100.0\%} (3) & 99.99\% (3) & 76.29\% (3) & 66.85\% (3) & 98.62\% (3) & 96.66\% (3) \\
+\texttt{bar\_sz\_all} ($519$, $448$) & 0.00\% (0) & 0.00\% (0) & 0.00\% (0) & 0.00\% (0) & 0.00\% (0) & \textbf{0.29\%} (3)* \\
+\texttt{max\_sz\_all} ($891$, $508$) & \textbf{87.43\%} (3) & 23.54\% (3) & 0.00\% (0) & 0.00\% (0) & 24.60\% (3) & 5.15\% (3) \\
+\texttt{voter\_sz\_all} ($2{,}142$, $1{,}142$; unsat \%) & 38.17\% & 38.30\% & \textbf{5.45\%} & 5.41\% & 18.09\% & 16.60\% \\
+\midrule
+\textbf{All 42 runs (Adam, mean / solved)} & 31.16\% (17) & 26.55\% (19) & 26.59\% (30) & 25.19\% (29) & \textbf{37.81\%} (32) & 35.98\% (\textbf{35}) \\
+\textbf{All 42 runs (NormGD, mean / solved)} & 29.11\% (15) & 23.72\% (16) & 27.40\% (30) & 27.12\% (31) & \textbf{36.88\%} (32) & 36.33\% (\textbf{35}) \\
+\textbf{Distinct CNFs solved (/37, NG / Adam)} & 11 / 13 & 12 / 15 & 26 / 26 & 27 / 25 & 28 / 28 & \textbf{31 / 31} \\
+\textbf{Mean final unsat blocks (NormGD / Adam)} & 14.1 / 13.3\% & 15.5 / 14.1\% & 3.92 / 4.25\% & 3.94 / 4.43\% & 4.45 / 4.36\% & \textbf{3.59 / 3.65\%} \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\begin{flushleft}
+\footnotesize *On \texttt{bar\_sz\_all} ($24{,}960$ block clauses), $\Ereg$ is the \emph{only} formulation solving all $3/3$ instances under both NormGD ($2.34\%$, $288$ trajectories) and Adam ($0.29\%$, $36$ trajectories).
+\end{flushleft}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig6_scale_and_optimizers.pdf}
+  \caption{(a)~Exact SAT hit rates on representative large/full EPFL circuits ($T=1{,}000$, Adam $\mathrm{lr}=0.10$): asterisk marks \texttt{bar\_sz\_all} ($3/3$ uniquely solved by $\Ereg$); daggers mark shallow comparator/arbiter circuits where $\Esqagg$ suffers corner collapse while $\Esqcl$ excels and \texttt{entropic} rescues $\Esqagg$. (b)~Controlled synthetic scaling ($d \in \{32, 64, 128, 256\}$, $T = 1{,}000$, NormGD): the assignment-quality advantage in final violated blocks persists unchanged as $d$ grows $8\times$.}
+  \label{fig:scale}
+\end{figure}
+
+Three lessons stand out from these large-scale experiments:
+\begin{enumerate}\setlength{\itemsep}{3pt}
+  \item \textbf{Broad large-scale robustness (and complementary metrics):} Across all $42$ large EPFL instances, \texttt{reweight} actually trails $\Esqagg$ ($-0.28$\,pp NormGD, $-1.40$\,pp Adam), whereas \texttt{entropic} achieves the highest mean trajectory hit rate ($36.88\%$ / $37.81\%$) and $\Ereg$ solves the most runs ($35/42$ vs.\ $30/42$ for $\Esqagg$ and $15\text{--}17/42$ for $\Esqcl$) as well as the most \emph{distinct} CNF formulas ($31/37$ vs.\ $26/37$ for $\Esqagg$, $28/37$ for \texttt{entropic}, and $11\text{--}13/37$ for $\Esqcl$, identically under both \texttt{NormGD} and \texttt{Adam}) with the lowest mean final violated-block rate ($3.59\%$ / $3.65\%$). Leave-one-family-out across all $11$ families remains strictly positive for both \texttt{entropic} ($[+7.37, +10.93]$\,pp NormGD; $[+8.98, +12.70]$\,pp Adam) and $\Ereg$ ($[+6.85, +10.26]$\,pp NormGD; $[+7.14, +10.50]$\,pp Adam). On the full $519$-variable barrel shifter (\texttt{bar\_sz\_all}, $24{,}960$ clauses), $\Ereg$ is the \emph{only} formulation to solve $3/3$ instances under both optimizers, demonstrating that the two terms in~\eqref{eq:m2_decomp} can act complementarily on hard large circuits.
+  \item \textbf{Scientifically revealing counter-cases:} Fixed $\alpha = 0.90$ is \emph{not} universally optimal. On \texttt{max\_sz\_all} ($d=891$), $\Esqcl$ dominates ($94.9\%$ NormGD, $87.4\%$ Adam) while pure $\Esqagg$ collapses to $0.00\text{--}0.02\%$ (with \texttt{entropic} partially rescuing it to $23.1\text{--}24.6\%$), proving that entropic interior exploration can be beneficial rather than harmful on certain constraint structures. Conversely, on \texttt{voter\_sz\_all} ($d=2{,}142$, $66{,}928$ clauses), no formulation finds an exact SAT solution in $1{,}000$ steps, and pure $\Esqagg$ achieves far fewer violated blocks ($5.02\%$ / $5.45\%$) than fixed $\Ereg$ ($16.42\%$ / $16.60\%$) or \texttt{entropic} ($18.14\%$ / $18.09\%$).
+  \item \textbf{Controlled synthetic scaling ($d = 32 \to 256$, Figure~\ref{fig:scale}b):} Exact SAT hit rates decay rapidly with $d$ for \emph{all} continuous gradient methods ($15/15$ solved at $d=32$, $10/15$ at $d=64$, $6/15$ at $d=128$, $0/15$ at $d=256$ in $1{,}000$ steps; four scale points are insufficient to assert an exact asymptotic rate). Yet the assignment-quality gap in final violated blocks remains strikingly constant across all four scales: at $d=256$, $\Esqcl$ stalls at $34.9\%$ (NormGD) / $31.6\%$ (Adam) violated blocks ($70.0\%$ on \texttt{Pred-Min}), $\Esqagg$ and \texttt{reweight} sit at $18.5\%$, and \texttt{entropic}/$\Ereg$ stay lowest at $16.4\text{--}16.7\%$.
+\end{enumerate}
+
+% =============================================================================
+\section{Theory-Guided Intervention: Spectral-Adaptive Regularization and Placebo Control}
+\label{sec:voter}
+
+Why did fixed $\Ereg$ uniquely solve \texttt{bar\_sz\_all}, lose to $\Esqcl$ on \texttt{max\_sz\_all}, and lose to pure $\Esqagg$ on \texttt{voter\_sz\_all}? Static spectral inspection of each circuit's canonical blocks---computed purely from the CNF before running any gradient step---reveals a striking structural separation:
+\begin{itemize}\setlength{\itemsep}{3pt}
+  \item \textbf{\texttt{max\_sz\_all}} ($508$ compiled blocks): \textbf{$0$ strict origin minima} ($0.0\%$), $352$ balanced saddles ($69.3\%$), $156$ non-stationary blocks, and smaller average cardinality $\bar{m}_b = 22.4$ ($\operatorname{med}(m_b) = 32$, $\bar{k} = 5.08$). With zero origin traps and smaller $m_b$, entropic drag under $\Esqcl$ is mild while preventing premature corner lock-in.
+  \item \textbf{\texttt{bar\_sz\_all}} ($448$ compiled blocks): \textbf{$0$ strict origin minima} ($0.0\%$), \textbf{$409$ balanced saddles} ($91.3\%$), $39$ non-stationary blocks, and large cardinality $\bar{m}_b = 55.7$ ($\operatorname{med}(m_b) = 64$, $\bar{k} = 6.43$). Here $\Esqcl$ suffers severe interior drag ($0/3$), $\Esqagg$ locks into wrong corners ($0/3$), and mild regularization ($\alpha = 0.90$) hits the Goldilocks regime ($3/3$).
+  \item \textbf{\texttt{voter\_sz\_all}} ($1{,}142$ compiled blocks): \textbf{$517$ strict origin minima} ($45.3\%$ of all blocks!), $43$ saddles, $582$ non-stationary blocks, with $\bar{m}_b = 58.6$ ($\operatorname{med}(m_b) = 64$, $\bar{k} = 6.81$). Applying Proposition~\ref{prop:interp} to every block reveals that \textbf{$447$ blocks ($39.1\%$ of the entire circuit, including $442$ with exact $\alpha_b^* = 1.000$)} have critical threshold $\alpha_b^* > 0.90$.
+\end{itemize}
+
+\paragraph{Spectral-adaptive design rule.}
+Proposition~\ref{prop:interp} immediately predicts why fixed $\alpha = 0.90$ struggled on \texttt{voter}: on all $447$ blocks with $\alpha_b^* > 0.90$, $\alpha = 0.90$ lies strictly below the origin stability threshold, leaving their origin Hessians positive-definite. This motivates a static, per-block spectral-adaptive rule requiring no new hyperparameters beyond the inherited baseline $\alpha_0 = 0.90$:
+\begin{equation}
+  \alpha_b \;=\;
+  \begin{cases}
+    \max\big(0.90,\; \alpha_b^*\big) & \text{if } s_{F_b} = 0 \text{ and } \lmin(G_{F_b}) > m_b / 2, \\
+    0.90 & \text{otherwise.}
+  \end{cases}
+  \label{eq:adapt_rule}
+\end{equation}
+Three theoretical caveats apply: (i)~setting $\alpha_b = \alpha_b^*$ guarantees loss of origin positive definiteness rather than proving absence of higher-order minima; (ii)~modifying $\alpha_b$ also alters gradients away from the origin; and (iii)~the floor $0.90$ remains empirically inherited from Section~\ref{sec:scale}.
+
+\paragraph{Controlled placebo verification on \texttt{voter\_sz\_all}.}
+Because \texttt{voter\_sz\_all} is a $1{,}001$-input, single-output majority circuit, two caveats are essential for interpreting this benchmark: (a)~the three planted seeds ($100, 101, 102$) generate target outputs $1, 0, 1$, so seeds $100$ and $102$ produce the exact same CNF (yielding $2$ distinct CNFs tested under $3$ independent trajectory initializations and random draws); and (b)~propagating uniform random primary inputs forward through the circuit trivially satisfies either output ($\approx 50\%$ each). Thus, the fact that all continuous gradient methods record $0$ SAT hits in $1{,}000$ steps illustrates the cost of discarding directional circuit structure when $447$ blocks have positive-definite origin curvature, and we frame this experiment strictly as a predictive test of \emph{which} blocks to modify to reduce violations rather than a claim of intrinsic SAT hardness.
+
+To test whether Proposition~\ref{prop:interp} genuinely identifies \emph{which} $447$ blocks should be corrected---rather than merely benefiting from raising $\alpha_b$ on any $447$ blocks---we ran a controlled placebo experiment on \texttt{voter\_sz\_all} ($3$ seeds covering both distinct CNFs $\times$ \texttt{NormGD} $0.20$ and \texttt{Adam} $0.10$, $T = 1{,}000$, $B = 4{,}096$) comparing~\eqref{eq:adapt_rule} (\texttt{spectral}) against three random controls modifying the \emph{exact same count} ($447$) and \emph{exact same multiset of $\alpha_b$ values} ($3$ random draws per seed $= 9$ draws per control per optimizer):
+\begin{enumerate}\setlength{\itemsep}{2pt}
+  \item \texttt{random\_unmatched}: $447$ blocks drawn uniformly from all $1{,}142$ blocks (mean accidental overlap $172.9/447 = 38.7\%$);
+  \item \texttt{random\_matched\_pool}: $447$ blocks stratified by exact $(k_b, m_b)$ across all $1{,}142$ blocks (mean overlap $186.2/447 = 41.7\%$);
+  \item \texttt{random\_matched\_disj}: $447$ blocks drawn \emph{strictly outside} the $447$ spectral blocks (\textbf{$0\%$ overlap}), matching $(k_b, m_b)$ as closely as possible from the $695$ non-spectral blocks (which include $630$ blocks of size $(7,64)$, $51$ of $(6,32)$, and $12$ of $(5,16)$).
+\end{enumerate}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig7_voter_placebo.pdf}
+  \caption{Causal placebo control on \texttt{voter\_sz\_all} ($d = 2{,}142$, $1{,}142$ blocks, $66{,}928$ clauses, $T = 1{,}000$, $B = 4{,}096$). (a)~Mean final violated blocks ($\pm$ SD across instances and random draws) vs.\ overlap with the $447$ spectral blocks identified by Proposition~\ref{prop:interp}; dotted lines connect the $0$ and $447$ endpoints as visual references only (not a fitted statistical model). Modifying $447$ matched non-spectral blocks ($0\%$ overlap) has minimal effect, whereas modifying the exact $447$ spectral blocks outperforms every control and even beats pure $\Esqagg$ (dashed lines). (b)~Best-trajectory minimum violated blocks across all six policies.}
+  \label{fig:voter_placebo}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Matched-random placebo control on \texttt{voter\_sz\_all} ($3$ seeds covering $2$ distinct CNFs, $T = 1{,}000$, $B = 4{,}096$; $3$ random draws/seed for each random control). All four $447$-block interventions use the exact same multiset of $\alpha_b$ values. Lower violated block fraction is better.}
+\label{tab:voter_placebo}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Policy & Mod.\ blks & Spectral overlap & NormGD unsat (SD) & Adam unsat (SD) & Best min (NG / Adam) & $H_2$ (NG) \\
+\midrule
+$\Ereg$ (baseline) & 0 & 0.0 (0\%) & 16.42\% (0.02\%) & 16.60\% (0.02\%) & 149.3 / 154.3 & 0.414 \\
+\texttt{random\_matched\_disj} & 447 & 0.0 (0\%) & 15.92\% (0.07\%) & 16.15\% (0.09\%) & 136.6 / 144.6 & 0.394 \\
+\texttt{random\_matched\_pool} & 447 & 186.2 (42\%) & 11.70\% (0.29\%) & 12.00\% (0.32\%) & 100.2 / 104.9 & 0.321 \\
+\texttt{random\_unmatched} & 447 & 172.9 (39\%) & 11.16\% (0.36\%) & 11.39\% (0.38\%) & 92.4 / 98.9 & 0.310 \\
+$\Esqagg$ (all $\alpha{=}1$) & 1,142 & 447.0 (+695) & 5.02\% (0.02\%) & 5.45\% (0.03\%) & 36.3 / 41.0 & 0.048 \\
+\textbf{\texttt{spectral} (Prop.~\ref{prop:interp})} & \textbf{447} & \textbf{447.0 (100\%)} & \textbf{3.77\%} (0.01\%) & \textbf{3.76\%} (0.03\%) & \textbf{20.7 / 22.3} & 0.119 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Figure~\ref{fig:voter_placebo} and Table~\ref{tab:voter_placebo} deliver our strongest predictive result:
+\begin{itemize}\setlength{\itemsep}{3pt}
+  \item \textbf{Modifying $447$ matched non-spectral blocks has minimal effect:} The disjoint control (\texttt{random\_matched\_disj}, $0\%$ overlap, matched $(k_b, m_b)$, identical $\alpha_b$ multiset) reduces violations by only $0.50$\,pp under NormGD ($16.42\% \to 15.92\%$) and $0.45$\,pp under Adam ($16.60\% \to 16.15\%$).
+  \item \textbf{Accidental overlap explains partial random gains:} Random selections from the full pool overlap with $\sim 40\%$ of the spectral set and recover roughly $40\%$ of the improvement ($11.16\text{--}12.00\%$).
+  \item \textbf{Exact spectral selection outperforms all controls and pure aggregation:} Targeting the exact $447$ blocks from Proposition~\ref{prop:interp} cuts violations by $77\%$ relative to fixed $\Ereg$ ($16.42\% \to 3.77\%$ NormGD; $16.60\% \to 3.76\%$ Adam; deduplicating to the $2$ distinct CNFs changes every row by $\le 0.05$\,pp, yielding $16.41\% \to 3.77\%$ and $16.59\% \to 3.77\%$), beats all $9/9$ individual draws of each random control under both optimizers, and lowers violations by $25\text{--}31\%$ even relative to pure $\Esqagg$ ($5.02\% / 5.45\%$, reducing mean best-trajectory violations from $36.3\text{--}41.0$ down to $20.7\text{--}22.3$, with single-instance minima of $20\text{--}21$ blocks) by retaining $\alpha = 0.90$ entropic exploration on the remaining $695$ blocks below the $0.90$ threshold (which include $70$ origin-minimum blocks with $\alpha_b^* \le 0.90$).
+  \item \textbf{Behavior on other circuits:} Because \texttt{bar\_sz\_all} and \texttt{max\_sz\_all} have zero blocks with $\alpha_b^* > 0.90$,~\eqref{eq:adapt_rule} leaves them identical to $\Ereg$ ($3/3$ solved on \texttt{bar}; \texttt{max} remains a counter-case favoring $\Esqcl$). On the $30$ standard EPFL LUT-6 instances (which have very few blocks with $\alpha_b^* > 0.90$),~\eqref{eq:adapt_rule} incurs a small $-0.71$ to $-1.04$\,pp trade-off vs.\ fixed $\Ereg$ ($19\text{--}20$ ties out of $30$). Thus~\eqref{eq:adapt_rule} provides a principled, verified selective intervention for trap-heavy circuits like \texttt{voter}, though not a universal rule covering every regime.
+\end{itemize}
+
+% =============================================================================
+\section{Discussion, Limitations, and Conclusion}
+\label{sec:disc}
+
+\paragraph{Synthesis: three dynamical regimes of continuous SAT relaxations.}
+Combining Propositions~\ref{prop:renyi}--\ref{prop:interp} with our causal, large-scale, and placebo experiments yields a coherent three-regime picture of block-structured continuous SAT encodings:
+\begin{enumerate}\setlength{\itemsep}{3pt}
+  \item \textbf{Excessive entropic bias} ($\Esqcl$, $\alpha = 0$)\textbf{:} Maximizing violation dispersion pulls trajectories radially inward (Proposition~\ref{prop:gibbs}) and induces strict origin minima whenever $s_F = 0$ and $\lmin(G_F) > m/2$ (Proposition~\ref{prop:origin}). On frustrated circuits this produces interior stagnation ($|z| \approx 0.20$, $H_{\mathrm{spin}} \approx 0.88\text{--}0.95$, $H_2/\ln m_b \approx 0.88\text{--}0.94$) across all four optimizers. Yet on shallow, trap-free circuits with small $m_b$ such as \texttt{max\_sz\_all}, the same exploratory drag can be beneficial ($87\text{--}95\%$ SAT).
+  \item \textbf{Zero entropic bias} ($\Esqagg$, $\alpha = 1$)\textbf{:} Removes the hidden dispersion discount and prevents interior collapse, but drives Boolean spins rapidly to corners ($|z| \approx 0.92$, $84\text{--}88\%$ at $|z_i| > 0.90$, $H_{\mathrm{spin}} \approx 0.10\text{--}0.13$), locking trajectories into brittle non-solution corners on both \texttt{bar\_sz\_all} ($0/3$) and \texttt{max\_sz\_all} ($0.00\%$ Adam).
+  \item \textbf{Controlled and spectrally adapted entropic regularization} ($\Ereg$, \texttt{entropic}, $\Eadapt$)\textbf{:} Preserves a gentle entropic gradient $-S_b^2 \nabla w_b$ that softens corner lock-in ($H_{\mathrm{spin}} \approx 0.19\text{--}0.32$), raising hit rates by $+15$ to $+20$\,pp across normalized and adaptive optimizers on standard EPFL and solving $35/42$ large EPFL runs ($31/37$ distinct CNFs, including $3/3$ on \texttt{bar\_sz\_all}). Where a circuit contains many high-threshold origin-curvature blocks (\texttt{voter}, $447$ blocks with $\alpha_b^* > 0.90$), spectral adaptation~\eqref{eq:adapt_rule} neutralizes positive-definite origin curvature on the identified blocks without forfeiting entropic exploration on the remaining $695$ blocks.
+\end{enumerate}
+
+\paragraph{Limitations and Threats to Validity.}
+\begin{itemize}\setlength{\itemsep}{1.5pt}
+  \item \emph{General identity vs.\ canonical-block geometry:} While the algebraic identities $\sum_v K_v^2 = S^2/m + \sum_v(K_v - \bar{K})^2 = S^2 e^{-H_2(p)}$ (Proposition~\ref{prop:renyi}) hold for \emph{any} collection of non-negative penalties, our corner-equivalence guarantee ($\Esqcl = \Esqagg$ on $\{-1,+1\}^k$), natural-coordinate Gibbs geometry (Proposition~\ref{prop:gibbs}), and spectral threshold $\alpha^*$ (Propositions~\ref{prop:origin}--\ref{prop:interp}) apply specifically to canonical blocks sharing a common variable support ($m_b \ge 2$). On unstructured random $k$-SAT or zero-block AIG encodings ($m_b = 1$), per-block aggregation is vacuous ($H_2 \equiv 0$ and $\Esqcl \equiv \Esqagg$).
+  \item \emph{Single-family placebo scope and} \texttt{voter} \emph{structure:} Our matched-random placebo experiment (Section~\ref{sec:voter}) is a single-family causal case study on \texttt{voter\_sz\_all} ($2$ distinct CNFs across $3$ seeds), which is trivially satisfiable by forward circuit evaluation yet remains unsolved in $1{,}000$ gradient steps (minimum $20$ violated blocks out of $1{,}142$). Moreover, \texttt{max\_sz\_all} remains a counter-example where $\Esqcl$ outperforms both fixed and spectrally adapted $\alpha = 0.90$. Establishing a general, pre-registered circuit-level predictor for optimal $\alpha_b$ on unseen circuits---including when lower $\alpha_b$ is preferable---remains open.
+  \item \emph{Non-conservative nature of} \texttt{entropic}\emph{:} While \texttt{entropic} cleanly isolates the direct entropic gradient and excels under step-normalized and adaptive optimizers, it is a non-conservative vector field for which no scalar Lyapunov function is currently established; for unnormalized ODE integrators such as Heun, the conservative energy $\Ereg$ (or $\Eadapt$) performs better.
+  \item \emph{External continuous baselines and CDCL:} Our Triton speedup ($36\times$--$159\times$) is measured strictly against our own clause-level PyTorch reference, not against external GPU solvers (FastFourierSAT, AFSAT, GradSAT). As noted in Section~\ref{sec:intro}, single-core \texttt{CaDiCaL} remains faster and complete on all tested combinational circuits; continuous solvers are complementary tools for differentiable, neural, or analog settings.
+  \item \emph{Pre-specification and formal compiler soundness:} Early experimental designs were frozen locally via SHA-256 rather than in an external timestamped registry, and \texttt{GeoElim v2} equivalence is verified empirically across $50/50$ exhaustive small CNFs rather than formally proved.
+\end{itemize}
+
+\paragraph{Conclusion.}
+Squaring individual CNF clauses embeds an exact R\'enyi-2 entropic bias ($\Esqcl = S_F^2 e^{-H_2(p)}$) whose natural-coordinate Gibbs geometry pushes descent fields radially inward even without origin minima. Across four optimizers, $8{,}008$ four-input predicates, and $12$ EPFL circuit families up to $2{,}142$ free variables and $66{,}928$ clauses, isolating and regulating this entropic gradient explains why clause-squared formulations stagnate, why pure block aggregation locks prematurely into wrong corners, and how static spectral thresholds ($\alpha_b^* = 2 - m_b/\lmin(G_{F_b})$) can guide selective, placebo-verified interventions on large circuits.
+
+\vspace{-0.4em}
+\section*{Reproducibility and Artifacts}
+Frozen compiler and pre-specification SHA-256 digests in our release bundle:
+\begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+  \item \texttt{geo\_elim.py}: \texttt{\footnotesize eeb9b7321a2ed52388e2354482c9b09ba0e329ff37bcea5382fd5429a7390371}
+  \item \texttt{geo\_elim\_v2.py}: \texttt{\footnotesize 96ec61d2dcd70f6867ea362f394d1c342ae511dd548ec56f9bae0d0f3c0b4c86}
+  \item \texttt{prereg\_exp2\_exp3.json}: \texttt{\footnotesize 93ad4e37ece2e2bdffde769773a8e071b8644bc3fb8f70c0fb4461a2105102a7}
+\end{itemize}
+All code, Triton kernels, analysis scripts, figure generators, and raw JSON logs (\nolinkurl{colab_session_a} through \nolinkurl{colab_session_g_voter_placebo.py}, \nolinkurl{generate_figures_v4.py}, and \nolinkurl{results/*.json}) are publicly available at:\\
+\url{https://github.com/TheyCallMeCheng/entropic-bias-continuous-sat}.
+
+{\linespread{1.00}\selectfont\small
+\begin{thebibliography}{19}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
+\bibitem{ahmed23} K.~Ahmed, K.-W.~Chang, and G.~Van~den~Broeck. Semantic strengthening of neuro-symbolic learning. \emph{Proc.\ 26th International Conference on Artificial Intelligence and Statistics (AISTATS)}, PMLR 206, 2023.
+\bibitem{epfl} L.~Amar\`u, P.-E.~Gaillardon, and G.~De~Micheli. \emph{The EPFL Combinational Benchmark Suite.} IWLS, 2015. \url{https://github.com/lsils/benchmarks}.
+\bibitem{fastfourier} Y.~Cen, Z.~Zhang, and X.~Fong. Massively parallel continuous local search for hybrid SAT solving on GPUs (FastFourierSAT). \emph{AAAI}, 2025.
+\bibitem{fouriercsp} Y.~Cen, Z.~Wang, J.~Zhang, Z.~Zhang, and X.~Fong. FourierCSP: Differentiable constraint satisfaction problem solving by Walsh--Fourier expansion. \texttt{arXiv:2510.04480}, 2025.
+\bibitem{afsat} C.~J.~Christopher and C.~Gretton. Accelerated Fourier SAT (AFSAT): Fully realising a GPU-based symmetric pseudo-Boolean SAT solver. \texttt{arXiv:2606.06641}, 2026.
+\bibitem{pcls} C.~J.~Christopher and C.~Gretton. A study of parallel continuous local search. \texttt{arXiv:2606.06656}, 2026.
+\bibitem{ctds11} M.~Ercsey-Ravasz and Z.~Toroczkai. Optimization hardness as transient chaos in an analog approach to constraint satisfaction. \emph{Nature Physics}, 7(12):966--970, 2011.
+\bibitem{ctds12} M.~Ercsey-Ravasz and Z.~Toroczkai. The chaos within Sudoku. \emph{Scientific Reports}, 2:725, 2012.
+\bibitem{jain84} R.~K.~Jain, D.-M.~W.~Chiu, and W.~R.~Hawe. A quantitative measure of fairness and discrimination for resource allocation in shared computer systems. Digital Equipment Corporation, Research Report TR-301, 1984 (\texttt{arXiv:cs/9809099}).
+\bibitem{karalias26} N.~Karalias, S.~Peltonen, N.~Kostin, and S.~Jegelka. On the fundamentals of gradient-based SAT solvers. \emph{NeurIPS}, 2026.
+\bibitem{fourier20} A.~Kyrillidis, A.~Shrivastava, M.~Vardi, and Z.~Zhang. FourierSAT: A Fourier expansion-based algebraic framework for solving hybrid Boolean constraints. \emph{AAAI}, 2020.
+\bibitem{fourier21} A.~Kyrillidis, A.~Shrivastava, M.~Vardi, and Z.~Zhang. Solving hybrid Boolean constraints in continuous space via multilinear Fourier expansions. \emph{Artificial Intelligence}, 299:103536, 2021.
+\bibitem{gradsat} A.~Kyrillidis, M.~Y.~Vardi, and Z.~Zhang. On continuous local BDD-based search for hybrid SAT solving (GradSAT). \emph{AAAI}, 2021 (\texttt{arXiv:2012.07983}).
+\bibitem{molnar13} B.~Moln\'ar and M.~Ercsey-Ravasz. Asymmetric continuous-time neural networks without local traps for solving constraint satisfaction problems. \emph{PLoS ONE}, 8(9):e73400, 2013.
+\bibitem{molnar18} B.~Moln\'ar, F.~Moln\'ar, M.~Varga, Z.~Toroczkai, and M.~Ercsey-Ravasz. A continuous-time MaxSAT solver with high analog performance. \emph{Nature Communications}, 9:4864, 2018. DOI: \nolinkurl{10.1038/s41467-018-07327-2}.
+\bibitem{nielsen11} F.~Nielsen and R.~Nock. On R\'enyi and Tsallis entropies and divergences for exponential families. \texttt{arXiv:1105.3259}, 2011 (also \emph{Journal of Physics A}, 45(3):032003, 2012).
+\bibitem{renyi61} A.~R\'enyi. On measures of entropy and information. \emph{Proc.\ Fourth Berkeley Symp.\ Math.\ Statist.\ Probab.}, 1:547--561, 1961.
+\bibitem{yamashita20} H.~Yamashita, H.~Suzuki, and K.~Aihara. Representation and destabilization of local minima in continuous-time Boolean satisfiability solver. \emph{Proc.\ 2020 International Symposium on Nonlinear Theory and its Applications (NOLTA2020)}, IEICE Proceedings Series, 74:258--261, 2020. DOI: \nolinkurl{10.34385/proc.74.B4L-B-1}.
+\bibitem{zhang25} Z.~Zhang, S.~W.~Fung, A.~Kyrillidis, S.~Osher, and M.~Y.~Vardi. Thinking out of the box: Hybrid SAT solving by unconstrained continuous optimization. \texttt{arXiv:2506.00674}, 2025.
+\end{thebibliography}
+}
+
+\clearpage
+\appendix
+\section{Differentiable Compilation (\texttt{GeoElim v2}) and Precursor Study}
+\label{app:geoelim}
+
+\paragraph{Multilinear gate extensions.}
+Under spin encoding $\sigma_i = 1 - 2x_i \in [-1, 1]$ ($\sigma_i = +1$ for $x_i = 0$, $\sigma_i = -1$ for $x_i = 1$), \texttt{GeoElim v2} extracts bounded-arity GF(2) parity gates ($k \le 8$) together with Jacobian-guarded ($\tau_J = -2.5$) AND and MAJ gates into a topological DAG $\mathcal{G}$. For signed inputs $t_a = -s_a \sigma_{i_a}$ ($s_a \in \{-1, +1\}$):
+\begin{align}
+  \text{AND}(i_0, i_1;\, s_0, s_1): \qquad
+  \sigma_{\mathrm{out}} &= \frac{1}{2}\big(1 - t_0 - t_1 - t_0 t_1\big), \\[4pt]
+  \text{MAJ}(i_0, i_1, i_2;\, s_0, s_1, s_2): \qquad
+  \sigma_{\mathrm{out}} &= -\frac{1}{2}\big(t_0 + t_1 + t_2 - t_0 t_1 t_2\big), \\[4pt]
+  \text{XOR}_k(i_0, \dots, i_{k-1};\, c): \qquad
+  \sigma_{\mathrm{out}} &= c \prod_{a=0}^{k-1} \sigma_{i_a}, \qquad c \in \{-1, +1\}.
+\end{align}
+We verified exact solution-set equivalence of both the standalone \texttt{geo\_elim\_v2.py} module and the inline \texttt{GeoElim v2} implementation used in Sessions~C--G on $50/50$ exhaustively enumerated small circuit CNFs ($8\text{--}11$ primary inputs, $16\text{--}23$ total variables, mixed XOR/AND/MAJ/LUT gates): $3{,}605 = 3{,}605$ solutions, $0$ false positives, $0$ false negatives.
+
+\paragraph{Precursor wire-collapse study (\texttt{ModArith16/18}).}
+In our initial wire-collapse benchmark ($10$ modular-arithmetic inversion circuits \texttt{ModArith16/18} logged in \nolinkurl{risultati_exp1_exp2.json}, compiled with \texttt{GeoElim v1} and \texttt{v2}, $20$ paired runs total), unaggregated $\Esqcl$ yields $0$ gradient SAT hits across all $20$ runs with $67.8\%$ mean parity-wire concentration in $|h| < 0.15$ at $t=120$, whereas block aggregation lowers wire collapse in $20/20$ paired runs to $43.1\%$ ($\Esqagg$, $33$ gradient hits) and $41.2\%$ ($\Elinagg$, $27$ gradient hits). Specifically on \texttt{ModArith18 v2} ($5$ seeds), $\Esqcl$ records $0.000\%$ ($0/5$ solved, $76.8\%$ wire collapse), compared with $0.137\%$ ($2/5$ solved, $28$ gradient hits, $47.4\%$ wire collapse) for $\Esqagg$ and $0.107\%$ ($2/5$ solved, $22$ gradient hits, $45.5\%$ wire collapse) for $\Elinagg$.
+
+\section{Complete Per-Configuration and Sensitivity Tables}
+\label{app:tables}
+
+\begin{table}[!htbp]
+\centering
+\caption{Leave-one-circuit-out (LOCO) sensitivity across the $6$ EPFL source circuits on the $55$-instance and $45$-LUT-6 standard EPFL suites (\texttt{Heun} $\Delta t = 0.12$) and the $30$-instance LUT-6 suite (\texttt{NormGD} $\eta = 0.20$, \texttt{noERT}).}
+\label{tab:loco}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Dropped Source Circuit & \multicolumn{2}{c}{All 55 EPFL (Heun)} & \multicolumn{2}{c}{45 LUT-6 (Heun)} & \multicolumn{2}{c}{30 LUT-6 (NormGD)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+ & $\Esqagg{-}\Esqcl$ & $\Ereg{-}\Esqagg$ & $\Esqagg{-}\Esqcl$ & $\Ereg{-}\Esqagg$ & $\Ereg{-}\Esqagg$ & \texttt{ent}{-}\texttt{rew} \\
+\midrule
+None (full suite) & $+23.66$\,pp & $+7.10$\,pp & $+28.92$\,pp & $+8.68$\,pp & $+16.99$\,pp & $+16.15$\,pp \\
+Drop \texttt{adder} & $+16.43$\,pp & $+6.01$\,pp & $+21.12$\,pp & $+7.73$\,pp & $+15.04$\,pp & $+15.94$\,pp \\
+Drop \texttt{cavlc} & $+22.95$\,pp & $+7.52$\,pp & $+28.69$\,pp & $+9.40$\,pp & $+17.53$\,pp & $+17.01$\,pp \\
+Drop \texttt{i2c} & $+18.17$\,pp & $+7.77$\,pp & $+22.72$\,pp & $+9.71$\,pp & $+20.34$\,pp & $+19.32$\,pp \\
+Drop \texttt{int2float} & $+24.44$\,pp & $+5.81$\,pp & $+30.54$\,pp & $+7.26$\,pp & $+15.51$\,pp & $+13.56$\,pp \\
+Drop \texttt{multiplier} & $+27.41$\,pp & $+7.09$\,pp & $+30.84$\,pp & $+7.98$\,pp & $+15.63$\,pp & $+14.29$\,pp \\
+Drop \texttt{square} & $+35.91$\,pp & $+8.79$\,pp & $+41.90$\,pp & $+10.25$\,pp & $+17.92$\,pp & $+16.79$\,pp \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Complete results across all $55$ standard EPFL runs ($54$ distinct CNFs, \texttt{Heun} $\Delta t = 0.12$, Tesla T4, $5$ seeds/config, Session~D \nolinkurl{risultati_exp5_v3.json}, with matching Session~D mean $d_{\mathrm{free}}$) plus single-core CPU \texttt{CaDiCaL 1.9.5} mean wall-clock times. Asterisks (*) mark zero-block AIG controls where all block energies coincide identically with $\Esqcl$.}
+\label{tab:epfl55_full}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+EPFL Config (pre-spec.) & $d_{\mathrm{free}}$ & \texttt{CaDiCaL} & $\Esqcl$ & $\Esqagg$ & $\Elinagg$ & $\Ereg$ & W/T/L ($\Ereg$ vs.\ $\Esqagg$) \\
+\midrule
+\texttt{square\_sz\_o0\_12} (POS) & 27.0 & 2.37\,ms & 0.01\% (2/5) & 3.43\% (5/5) & 3.35\% (5/5) & \textbf{13.18\%} (5/5) & 5W/0T/0L ($+9.75$\,pp) \\
+\texttt{square\_sz\_o0\_13\_f3} (POS) & 29.6 & 2.13\,ms & 0.26\% (3/5) & 2.07\% (5/5) & 2.04\% (5/5) & \textbf{5.69\%} (5/5) & 5W/0T/0L ($+3.63$\,pp) \\
+\texttt{square\_dp\_o0\_11} (POS) & 25.0 & 1.72\,ms & 0.02\% (2/5) & 3.72\% (5/5) & 3.70\% (5/5) & \textbf{6.91\%} (5/5) & 5W/0T/0L ($+3.19$\,pp) \\
+\texttt{mult\_dp\_o0\_6} (POS) & 27.8 & 1.70\,ms & 0.01\% (2/5) & 13.60\% (5/5) & 13.76\% (5/5) & \textbf{27.84\%} (5/5) & 5W/0T/0L ($+14.23$\,pp) \\
+\texttt{adder\_dp\_o0\_12} (POS) & 32.0 & 1.50\,ms & 0.07\% (5/5) & 36.06\% (5/5) & 39.08\% (5/5) & \textbf{57.01\%} (5/5) & 5W/0T/0L ($+20.95$\,pp) \\
+\texttt{int2float\_dp\_all} (POS) & 27.0 & 2.46\,ms & 0.01\% (2/5) & 15.97\% (5/5) & 16.03\% (5/5) & \textbf{35.98\%} (5/5) & 4W/0T/1L ($+20.01$\,pp) \\
+\texttt{adder\_sz\_o0\_14} (TIE) & 27.0 & 0.58\,ms & 13.74\% (5/5) & 90.23\% (5/5) & 90.08\% (5/5) & \textbf{93.25\%} (5/5) & 5W/0T/0L ($+3.02$\,pp) \\
+\texttt{cavlc\_sz\_o5\_11} (NEG) & 27.0 & 1.90\,ms & 0.01\% (2/5) & 30.81\% (5/5) & \textbf{34.67\%} (5/5) & 33.68\% (5/5) & 4W/0T/1L ($+2.87$\,pp) \\
+\texttt{i2c\_sz\_o80\_92} (NEG) & 28.0 & 0.57\,ms & 21.01\% (5/5) & 99.57\% (5/5) & 87.08\% (5/5) & \textbf{100.00\%} (5/5) & 3W/2T/0L ($+0.43$\,pp) \\
+\texttt{mult\_aig\_o0\_8} (AIG) & 24.2 & 1.04\,ms & 23.33\% (5/5) & 23.33\%* & 23.33\%* & 23.33\%* & identical (0 blks) \\
+\texttt{square\_aig\_o0\_16} (AIG) & 16.6 & 1.48\,ms & 7.62\% (5/5) & 7.62\%* & 7.62\%* & 7.62\%* & identical (0 blks) \\
+\midrule
+\textbf{All 55 runs / 45 LUT-6} & --- & --- & 6.01 / 3.91\% & 29.67 / 32.83\% & 29.16 / 32.20\% & \textbf{36.77 / 41.50\%} & \textbf{41W/2T/2L} \\
+\textbf{Solved runs (/55) / CNFs (/54)} & --- & --- & 38/55 (37/54) & 55/55 (54/54) & 55/55 (54/54) & 55/55 (54/54) & (\texttt{gnorm}: 24.21\%, 54/54) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\clearpage
+\begin{table}[!htbp]
+\centering
+\caption{Complete results on all $14$ larger/full EPFL circuits ($11$ families, $3$ seeds each, $T = 1{,}000$, $B = 4{,}096$) under \texttt{NormGD} ($\eta = 0.20$, top) and \texttt{Adam} ($\mathrm{lr} = 0.10$, bottom). Values show mean per-trajectory SAT hit rate (\%) and solved instances out of $3$; for circuits with $0/3$ hits across all policies, bracketed values report mean final violated-block fraction (\%).}
+\label{tab:large_full}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrr|rrrrrr@{}}
+\toprule
+Circuit & $d_{\mathrm{free}}$ & Blks & Blk cl. & $\Esqcl$ & $m_b \Esqcl$ & $\Esqagg$ & \texttt{reweight} & \texttt{entropic} & $\Ereg$ \\
+\midrule
+\multicolumn{10}{@{}l}{\emph{Per-step Normalized GD ($\eta = 0.20$, $T = 1{,}000$,} \texttt{noERT}\emph{)}} \\
+\texttt{cavlc\_sz\_all} & 45 & 46 & 2,428 & 0.00\% (0) & 0.00\% (0) & 15.40\% (3) & 16.46\% (3) & 29.35\% (2) & \textbf{35.52\%} (2) \\
+\texttt{cavlc\_dp\_all} & 53 & 53 & 2,974 & 0.00\% (0) & 0.00\% (0) & 20.37\% (3) & 20.84\% (3) & 26.21\% (3) & \textbf{35.69\%} (3) \\
+\texttt{router\_sz\_all} & 75 & 18 & 982 & \textbf{100.0\%} (3) & \textbf{100.0\%} (3) & 99.07\% (3) & 98.82\% (3) & \textbf{100.0\%} (3) & 99.85\% (3) \\
+\texttt{router\_dp\_all} & 82 & 23 & 1,027 & \textbf{99.85\%} (3) & 99.54\% (3) & 98.03\% (3) & 98.49\% (3) & 98.67\% (3) & 99.15\% (3) \\
+\texttt{mult\_dp\_o0\_10} & 90 & 78 & 3,744 & 0.00\% (0) & 0.00\% (0) & 0.02\% (1) & 0.02\% (2) & \textbf{8.04\%} (3) & 2.73\% (3) \\
+\texttt{square\_sz\_o0\_20} & 118 & 115 & 4,438 & [27.38\%] & [28.04\%] & [8.91\%] & [8.99\%] & [7.38\%] & \textbf{[7.06\%]} \\
+\texttt{adder\_dp\_o0\_40} & 125 & 84 & 3,698 & 0.00\% (0) & 0.00\% (0) & 0.85\% (3) & 1.25\% (3) & 13.09\% (3) & \textbf{15.86\%} (3) \\
+\texttt{i2c\_sz\_all} & 175 & 162 & 4,686 & 0.00\% (0) & 0.00\% (0) & 17.92\% (3) & 16.59\% (3) & 23.01\% (3) & \textbf{26.69\%} (3) \\
+\texttt{priority\_sz\_all} & 206 & 85 & 4,483 & 0.00\% (0) & 0.05\% (1) & 2.20\% (3) & 1.31\% (3) & \textbf{16.33\%} (3) & 6.84\% (3) \\
+\texttt{adder\_sz\_all} & 255 & 127 & 1,045 & 12.79\% (3) & 13.26\% (3) & 49.73\% (3) & 53.19\% (3) & \textbf{81.80\%} (3) & 77.53\% (3) \\
+\texttt{arbiter\_sz\_o0\_16} & 384 & 140 & 7,728 & \textbf{99.98\%} (3) & \textbf{99.98\%} (3) & 79.98\% (3) & 72.70\% (3) & 96.70\% (3) & 95.02\% (3) \\
+\texttt{bar\_sz\_all} & 519 & 448 & 24,960 & 0.00\% (0) & 0.00\% (0) & 0.00\% (0) & 0.00\% (0) & 0.00\% (0) & \textbf{2.34\%} (3) \\
+\texttt{max\_sz\_all} & 891 & 508 & 11,352 & \textbf{94.85\%} (3) & 19.25\% (3) & 0.02\% (2) & 0.02\% (2) & 23.14\% (3) & 11.43\% (3) \\
+\texttt{voter\_sz\_all} & 2,142 & 1,142 & 66,928 & [38.25\%] & [38.11\%] & \textbf{[5.02\%]} & [5.54\%] & [18.14\%] & [16.42\%]$^\dagger$ \\
+\midrule
+\textbf{Overall NormGD (42 runs / 37 CNFs)} & --- & --- & --- & 29.11\% (15/11) & 23.72\% (16/12) & 27.40\% (30/26) & 27.12\% (31/27) & \textbf{36.88\%} (32/28) & 36.33\% (\textbf{35/31}) \\
+\midrule
+\multicolumn{10}{@{}l}{\emph{Adam ($\mathrm{lr} = 0.10$, $T = 1{,}000$,} \texttt{noERT}\emph{)}} \\
+\texttt{cavlc\_sz\_all} & 45 & 46 & 2,428 & 0.00\% (0) & 0.00\% (0) & 13.14\% (3) & 11.85\% (3) & 30.64\% (2) & \textbf{34.80\%} (2) \\
+\texttt{cavlc\_dp\_all} & 53 & 53 & 2,974 & 0.00\% (0) & 0.00\% (0) & 16.70\% (3) & 13.84\% (3) & 24.61\% (3) & \textbf{37.24\%} (3) \\
+\texttt{router\_sz\_all} & 75 & 18 & 982 & \textbf{100.0\%} (3) & \textbf{100.0\%} (3) & 97.84\% (3) & 97.35\% (3) & \textbf{100.0\%} (3) & 99.62\% (3) \\
+\texttt{router\_dp\_all} & 82 & 23 & 1,027 & \textbf{99.98\%} (3) & 99.80\% (3) & 95.43\% (3) & 97.63\% (3) & 98.03\% (3) & 99.18\% (3) \\
+\texttt{mult\_dp\_o0\_10} & 90 & 78 & 3,744 & 0.00\% (0) & 0.00\% (0) & 0.03\% (3) & 0.03\% (2) & \textbf{6.49\%} (3) & 2.09\% (3) \\
+\texttt{square\_sz\_o0\_20} & 118 & 115 & 4,438 & [26.16\%] & [26.76\%] & [9.43\%] & [10.19\%] & [7.61\%] & \textbf{[7.40\%]} \\
+\texttt{adder\_dp\_o0\_40} & 125 & 84 & 3,698 & 0.00\% (0) & 0.00\% (0) & 0.62\% (3) & 0.68\% (3) & 14.75\% (3) & \textbf{15.27\%} (3) \\
+\texttt{i2c\_sz\_all} & 175 & 162 & 4,686 & 0.26\% (2) & 0.20\% (2) & 20.29\% (3) & 15.06\% (3) & 24.13\% (3) & \textbf{26.99\%} (3) \\
+\texttt{priority\_sz\_all} & 206 & 85 & 4,483 & 0.00\% (0) & 0.31\% (2) & 1.09\% (3) & 0.83\% (3) & \textbf{21.43\%} (3) & 4.45\% (3) \\
+\texttt{adder\_sz\_all} & 255 & 127 & 1,045 & 48.62\% (3) & 47.86\% (3) & 50.83\% (3) & 48.48\% (3) & \textbf{86.09\%} (3) & 82.01\% (3) \\
+\texttt{arbiter\_sz\_o0\_16} & 384 & 140 & 7,728 & \textbf{100.0\%} (3) & 99.99\% (3) & 76.29\% (3) & 66.85\% (3) & 98.62\% (3) & 96.66\% (3) \\
+\texttt{bar\_sz\_all} & 519 & 448 & 24,960 & 0.00\% (0) & 0.00\% (0) & 0.00\% (0) & 0.00\% (0) & 0.00\% (0) & \textbf{0.29\%} (3) \\
+\texttt{max\_sz\_all} & 891 & 508 & 11,352 & \textbf{87.43\%} (3) & 23.54\% (3) & 0.00\% (0) & 0.00\% (0) & 24.60\% (3) & 5.15\% (3) \\
+\texttt{voter\_sz\_all} & 2,142 & 1,142 & 66,928 & [38.17\%] & [38.30\%] & \textbf{[5.45\%]} & [5.41\%] & [18.09\%] & [16.60\%]$^\dagger$ \\
+\midrule
+\textbf{Overall Adam (42 runs / 37 CNFs)} & --- & --- & --- & 31.16\% (17/13) & 26.55\% (19/15) & 26.59\% (30/26) & 25.19\% (29/25) & \textbf{37.81\%} (32/28) & 35.98\% (\textbf{35/31}) \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\begin{flushleft}
+\footnotesize $^\dagger$With per-block spectral adaptation $\alpha_b = \max(0.90, \alpha_b^*)$ (Section~\ref{sec:voter}), \texttt{voter\_sz\_all} drops to $3.77\%$ (NormGD) and $3.76\%$ (Adam).
+\end{flushleft}
+\end{table}
+
+\end{document}

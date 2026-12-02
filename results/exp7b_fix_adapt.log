@@ -1,0 +1,30 @@
+BOOT_SESSION_C
+Device: cuda (Tesla T4) | PyTorch: 2.14.1+cu130
+BOOT_SESSION_D | Device: cuda (Tesla T4) | PyTorch: 2.14.1+cu130 | OUT: /tmp/risultati_exp5_v3.json
+BOOT_SESSION_E | Device: cuda (Tesla T4) | PyTorch: 2.14.1+cu130 | OUT: /tmp/risultati_exp6_causal.json
+BOOT_SESSION_F | Device: cuda (Tesla T4) | PyTorch: 2.14.1+cu130 | Triton: 3.8.0 | OUT: /tmp/risultati_exp7_scale_opt.json
+BOOT_SESSION_F_FIX | Device: cuda (Tesla T4) | Triton: 3.8.0 | OUT: /tmp/risultati_exp7b_fix_adapt.json
+Cloning into '/tmp/epfl_benchmarks'...
+ENV_F_FIX {"gpu":"Tesla T4","device":"cuda","torch":"2.14.1+cu130","triton":"3.8.0","batch":4096}
+F1_EXACT_CIRC_DONE {"circuit":"epfl_square_sz_o0_12","sec":87.23}
+CKPT_SAVED {"tag":"f1_exact_epfl_square_sz_o0_12","path":"/tmp/risultati_exp7b_fix_adapt.json","bytes":78991}
+F1_EXACT_CIRC_DONE {"circuit":"epfl_mult_dp_o0_6","sec":73.75}
+CKPT_SAVED {"tag":"f1_exact_epfl_mult_dp_o0_6","path":"/tmp/risultati_exp7b_fix_adapt.json","bytes":157514}
+F1_EXACT_CIRC_DONE {"circuit":"epfl_adder_dp_o0_12","sec":49.89}
+CKPT_SAVED {"tag":"f1_exact_epfl_adder_dp_o0_12","path":"/tmp/risultati_exp7b_fix_adapt.json","bytes":236634}
+F1_EXACT_CIRC_DONE {"circuit":"epfl_int2float_dp_all","sec":35.23}
+CKPT_SAVED {"tag":"f1_exact_epfl_int2float_dp_all","path":"/tmp/risultati_exp7b_fix_adapt.json","bytes":315817}
+F1_EXACT_CIRC_DONE {"circuit":"epfl_cavlc_sz_o5_11","sec":35.01}
+CKPT_SAVED {"tag":"f1_exact_epfl_cavlc_sz_o5_11","path":"/tmp/risultati_exp7b_fix_adapt.json","bytes":394498}
+F1_EXACT_CIRC_DONE {"circuit":"epfl_i2c_sz_o80_92","sec":68.47}
+CKPT_SAVED {"tag":"f1_exact_epfl_i2c_sz_o80_92","path":"/tmp/risultati_exp7b_fix_adapt.json","bytes":469860}
+STAGE_DONE {"stage":"f1_exact_ce1","sec":349.75}
+F4_CIRC_DONE {"circuit":"voter_sz_all","n_smin":517,"n_astar_gt090":447,"sec":348.84}
+CKPT_SAVED {"tag":"f4_voter_sz_all","path":"/tmp/risultati_exp7b_fix_adapt.json","bytes":483897}
+F4_CIRC_DONE {"circuit":"bar_sz_all","n_smin":0,"n_astar_gt090":0,"sec":100.5}
+CKPT_SAVED {"tag":"f4_bar_sz_all","path":"/tmp/risultati_exp7b_fix_adapt.json","bytes":497672}
+F4_CIRC_DONE {"circuit":"max_sz_all","n_smin":0,"n_astar_gt090":0,"sec":110.51}
+CKPT_SAVED {"tag":"f4_max_sz_all","path":"/tmp/risultati_exp7b_fix_adapt.json","bytes":511641}
+STAGE_DONE {"stage":"f4_spectral_adaptive","sec":559.97}
+CKPT_SAVED {"tag":"session_f_fix_final","path":"/tmp/risultati_exp7b_fix_adapt.json","bytes":511641}
+SESSION_F_FIX_COMPLETE {"total_sec":913.36,"out_json":"/tmp/risultati_exp7b_fix_adapt.json"}

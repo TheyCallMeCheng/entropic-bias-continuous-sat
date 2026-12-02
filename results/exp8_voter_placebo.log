@@ -1,0 +1,17 @@
+BOOT_SESSION_C
+Device: cuda (Tesla T4) | PyTorch: 2.14.1+cu130
+BOOT_SESSION_D | Device: cuda (Tesla T4) | PyTorch: 2.14.1+cu130 | OUT: /tmp/risultati_exp5_v3.json
+BOOT_SESSION_E | Device: cuda (Tesla T4) | PyTorch: 2.14.1+cu130 | OUT: /tmp/risultati_exp6_causal.json
+BOOT_SESSION_F | Device: cuda (Tesla T4) | PyTorch: 2.14.1+cu130 | Triton: 3.8.0 | OUT: /tmp/risultati_exp7_scale_opt.json
+BOOT_SESSION_F_FIX | Device: cuda (Tesla T4) | Triton: 3.8.0 | OUT: /tmp/risultati_exp7b_fix_adapt.json
+BOOT_SESSION_G | Device: cuda (Tesla T4) | OUT: /tmp/risultati_exp8_voter_placebo.json
+Cloning into '/tmp/epfl_benchmarks'...
+ENV_G {"gpu":"Tesla T4","device":"cuda","torch":"2.14.1+cu130","batch":4096,"horizon":1000}
+VOTER_INST_DONE {"instance":0,"seed":100,"n_astar_gt090":447,"sec":224.77}
+CKPT_SAVED {"tag":"voter_inst_0","path":"/tmp/risultati_exp8_voter_placebo.json","bytes":9744}
+VOTER_INST_DONE {"instance":1,"seed":101,"n_astar_gt090":447,"sec":220.42}
+CKPT_SAVED {"tag":"voter_inst_1","path":"/tmp/risultati_exp8_voter_placebo.json","bytes":19391}
+VOTER_INST_DONE {"instance":2,"seed":102,"n_astar_gt090":447,"sec":219.87}
+CKPT_SAVED {"tag":"voter_inst_2","path":"/tmp/risultati_exp8_voter_placebo.json","bytes":29024}
+CKPT_SAVED {"tag":"session_g_final","path":"/tmp/risultati_exp8_voter_placebo.json","bytes":29024}
+SESSION_G_COMPLETE {"total_sec":668.77,"out_json":"/tmp/risultati_exp8_voter_placebo.json"}
