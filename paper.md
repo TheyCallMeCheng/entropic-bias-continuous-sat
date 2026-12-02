@@ -33,9 +33,9 @@ Continuous relaxations of Boolean satisfiability embed discrete assignments $`x 
 
 - **Proposition 1 (Variance and Rényi-2 Violation-Dispersion Identity — General Non-Negative Penalties):** For any collection of $`m \ge 2`$ non-negative penalties $`\{K_v\}`$ with $`S_F = \sum_v K_v > 0`$, $`\bar{K} = S_F/m`$, $`p_v = K_v/S_F`$, and $`H_2(p) = -\ln\sum_v p_v^2 \in [0, \ln m]`$:
 
-$$
+```math
 E_{\mathrm{sq\_cl}} = \frac{S_F^2}{m} + \sum_v (K_v - \bar{K})^2 = S_F^2 e^{-H_2(p)}, \qquad -\nabla \ln E_{\mathrm{sq\_cl}} = -\nabla \ln E_{\mathrm{sq\_agg}} + \nabla H_2(p).
-$$
+```
 
   *(This algebraic identity — equivalently $`E_{\mathrm{sq\_cl}} = S_F^2/(m\,J(K))`$ in terms of Jain's fairness index $`J(K) = e^{H_2(p)}/m`$ (Jain et al., 1984) — holds for arbitrary non-negative penalties; exact Boolean-corner equivalence and Propositions 2–4 below rely on the canonical block structure sharing a $`k`$-variable support.)*
 
@@ -48,21 +48,21 @@ $$
 
 - **Proposition 4 (Chi-Squared Representation & Origin Stability Threshold):** Along $`\widetilde{E}_\alpha(h) = \alpha E_{\mathrm{sq\_agg}}(h) + (1-\alpha)m\,E_{\mathrm{sq\_cl}}(h)`$:
 
-$$
+```math
 \widetilde{E}_\alpha(h) = S_F(h)^2\big[1 + (1-\alpha)\chi^2(p(h) \| U_F)\big] = S_F(h)^2\big[1 + (1-\alpha)(me^{-H_2(p(h))}-1)\big],
-$$
+```
 
-$$
+```math
 \nabla^2 \widetilde{E}_\alpha(0) = m\cdot 4^{-k}\left[(4-2\alpha)G_F + \frac{2\alpha}{m} s_F s_F^\top - 2m I_k\right].
-$$
+```
 
   Balanced origin minima lose positive definiteness at $`\alpha^* = 2 - m/\lambda_{\min}(G_F) \in (0, 1]`$. On a violated Boolean corner ($`S_F = 1, E_{\mathrm{sq\_cl}} = 1`$), $`\widetilde{E}_\alpha = \alpha + (1-\alpha)m`$ (e.g., 1.7, 1.9, 4.1, 7.3 at $`\alpha = 0.90`$ for $`m = 8, 10, 32, 64`$), preserving the exact SAT solution set ($`\widetilde{E}_\alpha = 0`$) while weighting violated blocks linearly in $`m`$ at Boolean corners.
 
 - **Exact Stop-Gradient Decomposition:** Writing $`\widetilde{E}_{\alpha,b} = w_b(h) S_b(h)^2`$ with $`w_b(h) = 1 + (1-\alpha)\chi^2(p_b \| U_{F_b})`$,
 
-$$
+```math
 \nabla \widetilde{E}_{\alpha,b} = \underbrace{w_b(h)\,\nabla(S_b^2)}_{\text{dynamic block reweighting}} + \underbrace{S_b^2\,\nabla w_b(h)}_{\text{direct entropic gradient}},
-$$
+```
 
   whose stop-gradient components obey $`g_{\mathrm{reweight}} + g_{\mathrm{entropic}} - g_{\mathrm{sq\_agg}} = g_{\widetilde{E}_\alpha}`$ identically (verified numerically to $`< 3\times 10^{-7}`$).
 
